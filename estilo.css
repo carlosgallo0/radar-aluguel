@@ -339,21 +339,74 @@ input[type="range"] { width: 100%; accent-color: var(--acento); }
 .bairro.muito small { color: inherit; opacity: 0.8; }
 .bairro.pode { background: var(--acento-suave); border-color: var(--acento); }
 
+/* o resumo fica numa barra própria embaixo do formulário: nada passa por trás dele */
+.preferencias { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
 .resumo-vivo {
-  position: sticky;
-  bottom: 0;
-  padding: 10px 12px;
-  border-radius: 12px;
+  flex: none;
+  padding: 10px 16px;
   background: var(--cartao);
-  border: 1px solid var(--linha);
-  box-shadow: var(--sombra);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  border-top: 1px solid var(--linha);
 }
 
+.resumo-vivo .dentro { max-width: 560px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.resumo-vivo .texto { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.resumo-vivo .botao { flex: 1 0 auto; }
 .resumo-vivo p { font-size: 15px; }
-.resumo-vivo .suave { color: var(--suave); font-size: 14px; }
+.resumo-vivo .suave { color: var(--suave); font-size: 13px; }
+.link { color: var(--acento); font-weight: 600; text-decoration: underline; }
+
+/* ---------- filtros do radar ---------- */
+.filtros-botao {
+  width: 100%;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+  background: var(--cartao);
+  font-size: 14px;
+  text-align: left;
+}
+
+.filtros-botao svg { width: 18px; height: 18px; flex: none; color: var(--acento); }
+.filtros-botao .resumo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--suave); }
+.filtros-botao .resumo b { color: var(--texto); }
+.filtros-botao[aria-expanded="true"] { border-color: var(--acento); }
+
+.painel-filtros {
+  margin-top: 4px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--cartao);
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+}
+
+.painel-filtros .campo { gap: 5px; }
+.painel-filtros .rotulo { font-size: 14px; }
+.painel-filtros .opcoes button { min-height: 34px; padding: 4px 10px; font-size: 14px; }
+.painel-filtros .barra-acoes .botao { min-height: 38px; }
+.orcamento-linha { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.valor-medio { font-size: 20px; font-weight: 700; color: var(--acento); }
+.opcoes button small { margin-left: 2px; font-size: 12px; font-weight: 400; color: var(--suave); }
+.opcoes button[aria-pressed="true"] small { color: inherit; opacity: 0.85; }
+.opcoes button.zero { opacity: 0.5; }
+
+.sugestoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--suave); }
+
+.sugestoes button {
+  padding: 4px 10px;
+  border: 1px dashed var(--acento);
+  border-radius: 999px;
+  background: var(--acento-suave);
+  color: var(--acento);
+  font-size: 13px;
+}
 
 /* ---------- minha lista ---------- */
 .minha-lista { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 20px; }
@@ -409,6 +462,8 @@ input[type="range"] { width: 100%; accent-color: var(--acento); }
 }
 
 #aviso.ativo { opacity: 1; pointer-events: auto; }
+/* nas Preferências o rodapé com o resumo ocupa a parte de baixo: o aviso sobe */
+body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 #aviso button { color: #8fe0c6; font-weight: 600; }
 
 .rodape { padding: 14px 4px 4px; font-size: 12px; color: var(--suave); text-align: center; }
@@ -420,7 +475,8 @@ input[type="range"] { width: 100%; accent-color: var(--acento); }
   .radar { flex-direction: row; }
   .mapa-caixa { flex: 1; height: auto; }
   .lista { flex: none; width: 460px; border-left: 1px solid var(--linha); }
-  .ficha { left: auto; width: 520px; border-left: 1px solid var(--linha); box-shadow: var(--sombra); }
+  /* mesma largura da lista: a ficha ocupa o lugar dela e não cobre o mapa */
+  .ficha { left: auto; width: 460px; border-left: 1px solid var(--linha); box-shadow: var(--sombra); }
   .janela-fundo { align-items: center; }
   .janela { border-radius: 16px; }
   #aviso { bottom: 24px; }
