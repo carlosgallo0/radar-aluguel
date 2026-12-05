@@ -2,9 +2,14 @@
 const SUPABASE = "https://zfjadvhhpaftlgfxwsww.supabase.co";
 const CHAVE_PUBLICA = "sb_publishable_d6f3ffz7O6i6GvikYOOUxQ_qws-2MTb"; // pública por definição: as tabelas só abrem pelas funções
 
-const PADRAO = { orcamento: 4500, quartos: 1, vaga: false, mobilia: "tanto", pet: false, tipos: [] };
+const PADRAO = { orcamento: 4500, quartos: 1, vaga: false, mobilia: "tanto", pet: false, tipos: [], ...filtrosZerados() };
+// filtros do painel que "Limpar filtros" volta ao padrão; andar 0 = tanto faz
+function filtrosZerados() {
+  return { area: 0, suites: 0, banheiros: 0, condominio: null, minutos: null, andar: 0, plana: false, baixou: false, fontes: [] };
+}
 const TIPOS = [["apartamento", "Apartamento"], ["casa", "Casa"], ["cobertura", "Cobertura"], ["area_privativa", "Área privativa"], ["outro", "Kitnet ou estúdio"]];
 const ORCAMENTO_MAX = 15000;
+const DIGITADO = { min: 500, max: 50000 }; // o campo digitável vai além da régua
 const ACIMA_DO_TIPICO = 0.05; // "boa" aceita até 5% acima dos parecidos
 const NOVO_DIAS = 3;
 const COR = { achado: "#d9480f", novo: "#1c6dd0", normal: "#0f6b54" };
@@ -134,6 +139,16 @@ function cabe(im, p = e.params) {
   if (p.mobilia === "sim" && im.mobiliado !== "sim" && im.mobiliado !== "semi") return false;
   if (p.mobilia === "nao" && (im.mobiliado === "sim" || im.mobiliado === "semi")) return false;
   if (p.pet && im.pet === 0) return false; // sem informação continua: o portal costuma não dizer
+  if (p.area && !(im.area >= p.area)) return false;
+  if (p.suites && !(im.suites >= p.suites)) return false; // sem informação não passa
+  if (p.banheiros && !(im.banheiros >= p.banheiros)) return false; // 0 no dado é falta de informação
+  if (p.condominio != null && (im.condominio ?? 0) > p.condominio) return false;
+  if (p.minutos != null && !(minutos(im) <= p.minutos)) return false;
+  // andar sem informação continua (a maioria dos anúncios não diz); casa não tem andar
+  if (p.andar > 0 && (im.tipo === "casa" || im.andar_min < p.andar)) return false;
+  if (p.plana && !(im.ladeira != null && im.ladeira < 8)) return false;
+  if (p.baixou && !im.baixou_de) return false;
+  if (p.fontes?.length && !im.links?.some(([f]) => p.fontes.includes(f))) return false;
   return true;
 }
 
@@ -233,6 +248,7 @@ function sugestoes(filtro = e.filtro) {
   if (p.vaga) opcoes.push({ texto: "Sem exigir vaga", mudanca: { vaga: false } });
   if (p.mobilia !== "tanto") opcoes.push({ texto: "Mobília tanto faz", mudanca: { mobilia: "tanto" } });
   if (p.tipos?.length) opcoes.push({ texto: "Qualquer tipo de imóvel", mudanca: { tipos: [] } });
+  opcoes.push(...sugestoesNovas(p));
   return opcoes
     .map((o) => ({ ...o, ganho: contar({ ...p, ...o.mudanca }, filtro) - base }))
     .filter((o) => o.ganho > 0)
@@ -419,6 +435,7 @@ function resumoFiltros(p = e.params) {
   if (p.mobilia === "nao") partes.push("sem móveis");
   if (p.pet) partes.push("aceita pet");
   if (p.tipos?.length) partes.push(p.tipos.map((t) => TIPOS.find(([v]) => v === t)?.[1].toLowerCase()).join(" ou "));
+  partes.push(...resumoNovos(p));
   return partes.join(" · ");
 }
 
@@ -436,18 +453,39 @@ function painelFiltros() {
     const k = n({ tipos: [t] });
     return `<button data-acao="tipo" data-tipo="${t}" aria-pressed="${p.tipos.includes(t)}" ${k ? "" : 'class="zero"'}>${nome} <small>${k}</small></button>`;
   }).join("");
+  const fontes = Object.entries(NOME_FONTE).map(([f, nome]) => {
+    const k = n({ fontes: [f] });
+    return `<button data-acao="fonte" data-fonte="${f}" aria-pressed="${p.fontes.includes(f)}" ${k ? "" : 'class="zero"'}>${nome} <small>${k}</small></button>`;
+  }).join("");
+  const campo = (rotulo, opcoes) => `<div class="campo"><span class="rotulo">${rotulo}</span><div class="opcoes">${opcoes}</div></div>`;
+  const ate = (campo, valores, nome) => op(campo, null, "Tanto faz") + valores.map((v) => op(campo, v, nome(v))).join("");
+  const minimo = (campo) => op(campo, 0, "Tanto faz") + [1, 2, 3].map((q) => op(campo, q, `${q}+`)).join("");
   return `<section class="painel-filtros" id="painel-filtros" aria-label="Filtros">
+    <h3 class="bloco-filtro">Custo</h3>
     <div class="campo"><label for="orcamento" class="rotulo">Até quanto por mês, tudo somado?</label>
-      <div class="orcamento-linha"><span class="valor-medio" id="valor-orcamento">${brl(p.orcamento)}</span>
+      <div class="orcamento-linha">${campoValor(p.orcamento, "valor-medio")}
         <span class="nota-pe" id="conta-orcamento">${plural(contar(), "imóvel", "imóveis")}</span></div>
       <input id="orcamento" type="range" min="1000" max="${ORCAMENTO_MAX}" step="100" value="${p.orcamento}" data-acao="orcamento"></div>
-    <div class="campo"><span class="rotulo">Quartos</span><div class="opcoes">${[1, 2, 3, 4].map((q) => op("quartos", q, `${q}+`)).join("")}</div></div>
-    <div class="campo"><span class="rotulo">Vaga de garagem</span><div class="opcoes">${op("vaga", false, "Tanto faz")}${op("vaga", true, "Preciso")}</div></div>
-    <div class="campo"><span class="rotulo">Mobília</span><div class="opcoes">${op("mobilia", "tanto", "Tanto faz")}${op("mobilia", "sim", "Mobiliado")}${op("mobilia", "nao", "Sem móveis")}</div></div>
-    <div class="campo"><span class="rotulo">Pet</span><div class="opcoes">${op("pet", false, "Não tenho")}${op("pet", true, "Tenho pet")}</div></div>
+    ${campo("Condomínio", ate("condominio", [500, 800, 1200, 1800], (v) => `até ${milhar(v)}`))}
+    <h3 class="bloco-filtro">O imóvel</h3>
     <div class="campo"><span class="rotulo">Tipo <span class="nota-pe">· nenhum marcado = todos</span></span><div class="opcoes">${tipos}</div></div>
+    ${campo("Quartos", [1, 2, 3, 4].map((q) => op("quartos", q, `${q}+`)).join(""))}
+    <div class="campo"><label for="area" class="rotulo">Área</label>
+      <span class="digitavel">a partir de <input id="area" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="0" value="${p.area || ""}" data-acao="area"> m²</span></div>
+    ${campo("Suítes", minimo("suites"))}
+    ${campo("Banheiros", minimo("banheiros"))}
+    ${campo("Vaga de garagem", op("vaga", false, "Tanto faz") + op("vaga", true, "Preciso"))}
+    ${campo("Mobília", op("mobilia", "tanto", "Tanto faz") + op("mobilia", "sim", "Mobiliado") + op("mobilia", "nao", "Sem móveis"))}
+    ${campo('Andar <span class="nota-pe">· sem informação continua</span>', op("andar", 0, "Tanto faz") + op("andar", 4, "4º ou acima") + op("andar", 8, "8º ou acima"))}
+    ${campo("Pet", op("pet", false, "Não tenho") + op("pet", true, "Tenho pet"))}
+    <h3 class="bloco-filtro">Onde</h3>
+    ${campo(`A pé até ${esc(ponto().nome ?? "seu ponto")}`, ate("minutos", [10, 15, 20, 30], (v) => `${v} min`))}
+    ${campo("Rua", op("plana", false, "Tanto faz") + op("plana", true, "Plana ou quase"))}
+    <h3 class="bloco-filtro">Anúncio</h3>
+    ${campo("Preço", op("baixou", false, "Tanto faz") + op("baixou", true, "Baixou de preço"))}
+    ${campo('Fonte <span class="nota-pe">· nenhuma marcada = todas</span>', fontes)}
     <div class="barra-acoes"><button class="botao" data-acao="limpar-filtros">Limpar filtros</button>
-      <button class="botao primario" data-acao="filtros">Ver ${plural(contar(), "imóvel", "imóveis")}</button></div>
+      <button class="botao primario" data-acao="filtros" id="ver-filtros">Ver ${plural(contar(), "imóvel", "imóveis")}</button></div>
   </section>`;
 }
 
@@ -456,6 +494,65 @@ function htmlSugestoes(lista, atual) {
   return `<div class="sugestoes"><span>${atual ? "Para ver mais:" : "Experimente:"}</span>
     ${lista.slice(0, 3).map((s) => `<button data-acao="relaxar" data-mudanca="${esc(JSON.stringify(s.mudanca))}">${esc(s.texto)} <b>+${s.ganho}</b></button>`).join("")}</div>`;
 }
+
+// ---------- filtros: campos novos ----------
+// valor do orçamento que se digita; a régua só vai de 1.000 a 15.000
+function campoValor(v, classe) {
+  return `<span class="digitavel ${classe}">R$ <input id="valor-orcamento" inputmode="numeric" autocomplete="off" maxlength="6"
+    aria-label="Valor máximo por mês" value="${milhar(v)}" data-acao="orcamento-num"></span>`;
+}
+
+const milhar = (v) => Math.round(v).toLocaleString("pt-BR");
+const numeroDigitado = (t) => Number(String(t).replace(/\D/g, "")) || 0; // aceita "4.500" e "4500"
+
+// contas que mudam enquanto se digita ou arrasta, sem redesenhar o painel (redesenhar tiraria o foco do campo)
+function atualizarContas() {
+  const texto = plural(contar(), "imóvel", "imóveis");
+  const conta = document.getElementById("conta-orcamento");
+  if (conta) conta.textContent = texto;
+  const ver = document.getElementById("ver-filtros");
+  if (ver) ver.textContent = `Ver ${texto}`;
+}
+
+function resumoNovos(p) {
+  const partes = [];
+  if (p.area) partes.push(`${p.area}+ m²`);
+  if (p.suites) partes.push(`${p.suites}+ ${p.suites === 1 ? "suíte" : "suítes"}`);
+  if (p.banheiros) partes.push(`${p.banheiros}+ ${p.banheiros === 1 ? "banheiro" : "banheiros"}`);
+  if (p.condominio != null) partes.push(`cond. até ${brl(p.condominio)}`);
+  if (p.minutos != null) partes.push(`até ${p.minutos} min a pé`);
+  if (p.andar > 0) partes.push(`${p.andar}º andar ou acima`);
+  if (p.plana) partes.push("rua plana");
+  if (p.baixou) partes.push("baixou de preço");
+  if (p.fontes?.length) partes.push(p.fontes.map((f) => NOME_FONTE[f] ?? f).join(" ou "));
+  return partes;
+}
+
+function sugestoesNovas(p) {
+  const s = [];
+  const proximo = (valores, atual) => valores.find((v) => v > atual);
+  if (p.minutos != null) {
+    const m = proximo([15, 20, 30], p.minutos);
+    s.push(m ? { texto: `Até ${m} min a pé`, mudanca: { minutos: m } } : { texto: "Qualquer distância", mudanca: { minutos: null } });
+  }
+  if (p.condominio != null) {
+    const c = proximo([800, 1200, 1800], p.condominio);
+    s.push(c ? { texto: `Condomínio até ${brl(c)}`, mudanca: { condominio: c } } : { texto: "Qualquer condomínio", mudanca: { condominio: null } });
+  }
+  if (p.area) s.push({ texto: "Qualquer área", mudanca: { area: 0 } });
+  if (p.suites) s.push({ texto: "Sem exigir suíte", mudanca: { suites: 0 } });
+  if (p.banheiros) s.push({ texto: "Qualquer nº de banheiros", mudanca: { banheiros: 0 } });
+  if (p.andar > 0) s.push({ texto: "Qualquer andar", mudanca: { andar: 0 } });
+  if (p.plana) s.push({ texto: "Sem exigir rua plana", mudanca: { plana: false } });
+  if (p.baixou) s.push({ texto: "Não só os que baixaram", mudanca: { baixou: false } });
+  if (p.fontes?.length) s.push({ texto: "Todas as fontes", mudanca: { fontes: [] } });
+  return s;
+}
+
+// Enter confirma o valor digitado (e fecha o teclado no celular)
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ["orcamento-num", "area"].includes(ev.target.dataset?.acao)) ev.target.blur();
+});
 
 function telaLista() {
   const marcas = [...e.marcas.values()];
@@ -833,7 +930,7 @@ function telaPreferencias() {
       ${primeira ? '<p class="nota-pe">Leva um minuto, e você pode mudar tudo depois.</p>' : ""}</header>
     <div class="campo"><label for="orcamento">Quanto você topa pagar por mês, tudo somado?</label>
       <span class="ajuda">Aluguel, condomínio e IPTU juntos.</span>
-      <span class="valor-grande" id="valor-orcamento">${brl(p.orcamento)}</span>
+      ${campoValor(p.orcamento, "valor-grande")}
       <input id="orcamento" type="range" min="1000" max="15000" step="100" value="${p.orcamento}" data-acao="orcamento"></div>
     <div class="campo"><span class="rotulo">Quantos quartos, no mínimo?</span><div class="opcoes">${[1, 2, 3, 4].map((q) => op("quartos", q, q === 4 ? "4 ou mais" : q)).join("")}</div></div>
     <div class="campo"><span class="rotulo">Precisa de vaga de garagem?</span><div class="opcoes">${op("vaga", false, "Tanto faz")}${op("vaga", true, "Preciso")}</div></div>
@@ -1225,7 +1322,12 @@ document.addEventListener("click", (ev) => {
     aplicarFiltros();
   }
   if (acao === "limpar-filtros") {
-    Object.assign(e.params, { quartos: PADRAO.quartos, vaga: false, mobilia: "tanto", tipos: [] });
+    Object.assign(e.params, { quartos: PADRAO.quartos, vaga: false, mobilia: "tanto", tipos: [], ...filtrosZerados() });
+    aplicarFiltros();
+  }
+  if (acao === "fonte") {
+    const f = b.dataset.fonte;
+    e.params.fontes = e.params.fontes.includes(f) ? e.params.fontes.filter((x) => x !== f) : [...e.params.fontes, f];
     aplicarFiltros();
   }
   if (acao === "relaxar") {
@@ -1249,7 +1351,7 @@ document.addEventListener("click", (ev) => {
   if (acao === "baixar") baixarPlanilha();
   if (acao === "op") {
     const v = b.dataset.valor;
-    e.params[b.dataset.campo] = v === "true" ? true : v === "false" ? false : /^\d+$/.test(v) ? Number(v) : v;
+    e.params[b.dataset.campo] = v === "true" ? true : v === "false" ? false : v === "null" ? null : /^\d+$/.test(v) ? Number(v) : v;
     aplicarFiltros();
   }
   if (acao === "bairro") {
@@ -1284,21 +1386,32 @@ function desenharCartao(id, botao) {
 
 document.addEventListener("input", (ev) => {
   const t = ev.target;
-  if (t.dataset.acao === "orcamento") {
-    e.params.orcamento = Number(t.value);
-    document.getElementById("valor-orcamento").textContent = brl(t.value);
-    const conta = document.getElementById("conta-orcamento");
-    if (conta) conta.textContent = plural(contar(), "imóvel", "imóveis");
+  if (t.dataset.acao === "orcamento" || t.dataset.acao === "orcamento-num") {
+    const v = t.dataset.acao === "orcamento" ? Number(t.value) : numeroDigitado(t.value);
+    if (!(v >= DIGITADO.min && v <= DIGITADO.max)) return; // no meio da digitação: espera um valor que faça sentido
+    e.params.orcamento = v;
+    if (t.dataset.acao === "orcamento") document.getElementById("valor-orcamento").value = milhar(v);
+    else document.getElementById("orcamento").value = v;
+    atualizarContas();
     atualizarResumoVivo();
   }
+  if (t.dataset.acao === "area") { e.params.area = numeroDigitado(t.value); atualizarContas(); }
 });
 
 document.addEventListener("change", (ev) => {
   const t = ev.target;
   const { acao, id } = t.dataset;
   if (acao === "ordem") { e.ordem = t.value; desenhar(); document.querySelector(".lista").scrollTop = 0; }
-  if (acao === "orcamento" && e.aba === "radar") aplicarFiltros();
-  if (acao === "orcamento" && e.aba === "ajustes" && e.params.pronto) salvarDepois();
+  if (acao === "orcamento-num") { // vazio ou fora da faixa: fica o último válido, dentro dos limites
+    const v = numeroDigitado(t.value);
+    e.params.orcamento = v ? Math.min(DIGITADO.max, Math.max(DIGITADO.min, v)) : e.params.orcamento;
+    t.value = milhar(e.params.orcamento);
+    document.getElementById("orcamento").value = e.params.orcamento;
+    atualizarResumoVivo();
+  }
+  if ((acao === "orcamento" || acao === "orcamento-num") && e.aba === "radar") aplicarFiltros();
+  if ((acao === "orcamento" || acao === "orcamento-num") && e.aba === "ajustes" && e.params.pronto) salvarDepois();
+  if (acao === "area") { e.params.area = numeroDigitado(t.value); aplicarFiltros(); }
   if (acao === "nota") { mudarMarca(id, { nota: t.value.trim() || null, status: e.marcas.get(id)?.status ?? (t.value.trim() ? "favorito" : null) }); }
   if (acao === "visita") { mudarMarca(id, { visita_em: t.value || null, status: t.value ? "visitar" : e.marcas.get(id)?.status ?? null }); document.getElementById("sobre").innerHTML = htmlFicha(id); }
   if (acao === "selecionar") {

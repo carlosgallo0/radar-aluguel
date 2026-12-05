@@ -561,3 +561,46 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .legenda i.ouro { background: #e6b84a; }
 }
+
+/* ---------- filtros ---------- */
+.painel-filtros .bloco-filtro {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--linha);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--suave);
+}
+.painel-filtros .bloco-filtro:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* valor digitável: parece o número grande de antes, com um traço que convida a tocar */
+.digitavel { display: inline-flex; align-items: baseline; gap: 4px; }
+.digitavel input {
+  min-width: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--fundo);
+  font-variant-numeric: tabular-nums;
+}
+.digitavel.valor-medio input, .digitavel.valor-grande input {
+  width: 6.2ch;
+  field-sizing: content; /* onde existe, o traço acompanha o número */
+  min-width: 3ch;
+  border-width: 0 0 2px;
+  border-style: dashed;
+  border-color: var(--acento);
+  border-radius: 0;
+  background: none;
+  color: var(--acento);
+  font-weight: 700;
+}
+.digitavel.valor-medio input { font-size: 20px; }
+.digitavel.valor-grande input { font-size: 26px; }
+.digitavel input:focus { outline: none; border-style: solid; }
+#area { width: 5ch; text-align: right; }
+@supports (field-sizing: content) {
+  .digitavel.valor-medio input, .digitavel.valor-grande input { width: auto; }
+}
