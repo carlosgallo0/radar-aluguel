@@ -548,6 +548,7 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
   .comparacao-fundo { align-items: center; }
   .comparacao { width: min(1100px, 94vw); height: auto; max-height: 92dvh; border-radius: 16px; padding: 16px; }
   .comparacao table { --rotulo: 140px; --col: 170px; }
+}
 
 /* ---------- mapa ---------- */
 .legenda { align-items: center; }
