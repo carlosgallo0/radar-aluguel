@@ -2,7 +2,9 @@
 const SUPABASE = "https://zfjadvhhpaftlgfxwsww.supabase.co";
 const CHAVE_PUBLICA = "sb_publishable_d6f3ffz7O6i6GvikYOOUxQ_qws-2MTb"; // pública por definição: as tabelas só abrem pelas funções
 
-const PADRAO = { orcamento: 4500, quartos: 1, vaga: false, mobilia: "tanto", pet: false };
+const PADRAO = { orcamento: 4500, quartos: 1, vaga: false, mobilia: "tanto", pet: false, tipos: [] };
+const TIPOS = [["apartamento", "Apartamento"], ["casa", "Casa"], ["cobertura", "Cobertura"], ["area_privativa", "Área privativa"], ["outro", "Kitnet ou estúdio"]];
+const ORCAMENTO_MAX = 15000;
 const ACIMA_DO_TIPICO = 0.05; // "boa" aceita até 5% acima dos parecidos
 const NOVO_DIAS = 3;
 const COR = { achado: "#d9480f", novo: "#1c6dd0", normal: "#0f6b54" };
@@ -25,7 +27,7 @@ const ICONE = {
 const e = window.radar = { // window.radar: para inspecionar no console
   codigo: null, nome: "", params: null, marcas: new Map(), dados: null, vistoAnterior: null, gerado: null,
   aba: "radar", filtro: "boas", ordem: "melhor", selecionados: new Set(), porId: new Map(), editando: false,
-  ficha: null, mapa: null, ativo: null,
+  ficha: null, mapa: null, ativo: null, filtrosAbertos: false,
 };
 
 // ---------- utilidades ----------
@@ -114,7 +116,7 @@ async function salvarParams() {
 
 // ---------- regras ----------
 function ponto() { return e.params.ponto ?? e.dados.ponto; }
-function nivelDe(bairro) { return e.params.niveis?.[bairro] ?? "fora"; }
+function nivelDe(bairro, p = e.params) { return p.niveis?.[bairro] ?? "fora"; }
 function minutos(im) { return im.lat == null ? null : minutosAPe(distKm(im, ponto())); }
 function ehNovo(im) {
   const d = diasDesde(im.novo_em);
@@ -124,7 +126,8 @@ function ehNovo(im) {
 }
 
 function cabe(im, p = e.params) {
-  if (nivelDe(im.bairro) === "fora") return false;
+  if (nivelDe(im.bairro, p) === "fora") return false;
+  if (p.tipos?.length && !p.tipos.includes(im.tipo ?? "apartamento")) return false;
   if (im.custo > p.orcamento) return false;
   if ((im.quartos ?? 0) < p.quartos) return false;
   if (p.vaga && !(im.vagas > 0)) return false;
@@ -134,9 +137,45 @@ function cabe(im, p = e.params) {
   return true;
 }
 
-function boa(im) {
-  if (!cabe(im)) return false;
+function boa(im, p = e.params) {
+  if (!cabe(im, p)) return false;
   return !(im.tipico && im.completo && im.custo > im.tipico * (1 + ACIMA_DO_TIPICO));
+}
+
+// "Todos" também respeita os filtros: só não descarta quem está acima do preço dos parecidos
+function passa(im, p = e.params, filtro = e.filtro) {
+  if (e.marcas.get(im.id)?.status === "descartado") return false;
+  if (filtro === "boas") return boa(im, p);
+  if (filtro === "novos") return ehNovo(im) && cabe(im, p);
+  if (filtro === "achados") return Boolean(im.achado) && cabe(im, p);
+  return cabe(im, p);
+}
+
+function contar(p = e.params, filtro = e.filtro) {
+  let n = 0;
+  for (const im of e.dados.imoveis) if (passa(im, p, filtro)) n++;
+  return n;
+}
+
+// o que mais destrava imóveis se for afrouxado, do maior ganho para o menor
+function sugestoes(filtro = e.filtro) {
+  const p = e.params;
+  const base = contar(p, filtro);
+  const opcoes = [];
+  if (p.orcamento < ORCAMENTO_MAX) {
+    const valores = [200, 400, 600, 1000, 1500].map((d) => Math.min(ORCAMENTO_MAX, Math.ceil((p.orcamento + d) / 100) * 100));
+    const minimo = Math.max(3, Math.ceil(base * 0.2));
+    const v = valores.find((x) => contar({ ...p, orcamento: x }, filtro) - base >= minimo) ?? valores.at(-1);
+    opcoes.push({ texto: `Até ${brl(v)}`, mudanca: { orcamento: v } });
+  }
+  if (p.quartos > 1) opcoes.push({ texto: `Aceitar ${plural(p.quartos - 1, "quarto", "quartos")}`, mudanca: { quartos: p.quartos - 1 } });
+  if (p.vaga) opcoes.push({ texto: "Sem exigir vaga", mudanca: { vaga: false } });
+  if (p.mobilia !== "tanto") opcoes.push({ texto: "Mobília tanto faz", mudanca: { mobilia: "tanto" } });
+  if (p.tipos?.length) opcoes.push({ texto: "Qualquer tipo de imóvel", mudanca: { tipos: [] } });
+  return opcoes
+    .map((o) => ({ ...o, ganho: contar({ ...p, ...o.mudanca }, filtro) - base }))
+    .filter((o) => o.ganho > 0)
+    .sort((a, b) => b.ganho - a.ganho);
 }
 
 // menor = melhor: minutos a pé com bônus para achado, novo e bairro preferido
@@ -146,14 +185,7 @@ function pontos(im) {
 }
 
 function visiveis() {
-  const lista = e.dados.imoveis.filter((im) => {
-    const s = e.marcas.get(im.id)?.status;
-    if (s === "descartado") return false;
-    if (e.filtro === "boas") return boa(im);
-    if (e.filtro === "novos") return ehNovo(im) && cabe(im);
-    if (e.filtro === "achados") return im.achado && cabe(im);
-    return nivelDe(im.bairro) !== "fora";
-  });
+  const lista = e.dados.imoveis.filter((im) => passa(im));
   const chave = {
     melhor: pontos, perto: (im) => minutos(im) ?? 999, barato: (im) => im.custo,
     novo: (im) => -(new Date(im.novo_em ?? "2000-01-01").getTime()),
@@ -293,29 +325,72 @@ function desenhar() {
 
 function desenharLista() {
   const lista = visiveis();
-  const cont = {
-    boas: e.dados.imoveis.filter((im) => boa(im) && e.marcas.get(im.id)?.status !== "descartado").length,
-    achados: e.dados.imoveis.filter((im) => im.achado && cabe(im)).length,
-    novos: e.dados.imoveis.filter((im) => ehNovo(im) && cabe(im)).length,
-    todos: e.dados.imoveis.filter((im) => nivelDe(im.bairro) !== "fora").length,
-  };
-  const seg = (f, nome) => `<button data-acao="filtro" data-filtro="${f}" aria-pressed="${e.filtro === f}">${nome} (${cont[f]})</button>`;
+  const seg = (f, nome) => `<button data-acao="filtro" data-filtro="${f}" aria-pressed="${e.filtro === f}">${nome} (${contar(e.params, f)})</button>`;
   const quando = new Date(e.dados.gerado_em);
   const hoje = quando.toDateString() === new Date().toDateString();
-  const texto = `Até ${brl(e.params.orcamento)} por mês, tudo somado · dados de ${hoje ? "hoje" : quando.toLocaleDateString("pt-BR")}`;
+  const texto = `Custo por mês com condomínio e IPTU · dados de ${hoje ? "hoje" : quando.toLocaleDateString("pt-BR")}`;
   document.querySelector(".lista").innerHTML = `
     <header class="topo">
       <h1>Oi, ${esc(e.nome.split(" ")[0])}</h1><p>${texto}</p>
       <div class="segmento">${seg("boas", "Boas para você")}${seg("achados", "Achados")}${seg("novos", "Novos")}${seg("todos", "Todos")}</div>
+      <button class="filtros-botao" data-acao="filtros" aria-expanded="${e.filtrosAbertos}" aria-controls="painel-filtros">
+        ${ICONE.ajustes}<span class="resumo"><b>Filtros</b> · ${esc(resumoFiltros())}</span><span aria-hidden="true">${e.filtrosAbertos ? "▴" : "▾"}</span></button>
       <div class="ordem"><span>${plural(lista.length, "imóvel", "imóveis")}</span>
         <label>Ordem: <select data-acao="ordem" aria-label="Ordem da lista">
           ${[["melhor", "Melhor para mim"], ["perto", "Mais perto"], ["barato", "Menor custo"], ["novo", "Mais recentes"]]
             .map(([v, t]) => `<option value="${v}" ${e.ordem === v ? "selected" : ""}>${t}</option>`).join("")}
         </select></label></div>
     </header>
-    ${lista.length ? lista.slice(0, 120).map(cartao).join("") : `<p class="vazio">Nada por aqui com esses critérios.<br>
-      Tente aumentar o valor ou incluir mais bairros em <button data-acao="aba" data-aba="ajustes"><u>Preferências</u></button>.</p>`}
+    ${e.filtrosAbertos ? painelFiltros() : ""}
+    ${lista.length < 40 ? htmlSugestoes(sugestoes(), lista.length) : ""}
+    ${lista.length ? lista.slice(0, 120).map(cartao).join("") : `<p class="vazio">Nada por aqui com esses filtros.<br>
+      Afrouxe um filtro acima ou inclua mais bairros em <button data-acao="aba" data-aba="ajustes"><u>Preferências</u></button>.</p>`}
     <p class="rodape">Fontes: QuintoAndar e Netimóveis. Fotos e anúncios são dos portais; confira sempre no anúncio.</p>`;
+}
+
+function resumoFiltros(p = e.params) {
+  const partes = [`até ${brl(p.orcamento)}`, `${p.quartos}+ ${p.quartos === 1 ? "quarto" : "quartos"}`];
+  if (p.vaga) partes.push("com vaga");
+  if (p.mobilia === "sim") partes.push("mobiliado");
+  if (p.mobilia === "nao") partes.push("sem móveis");
+  if (p.pet) partes.push("aceita pet");
+  if (p.tipos?.length) partes.push(p.tipos.map((t) => TIPOS.find(([v]) => v === t)?.[1].toLowerCase()).join(" ou "));
+  return partes.join(" · ");
+}
+
+// cada opção mostra quantos imóveis ficariam na aba atual se ela fosse escolhida
+function painelFiltros() {
+  const p = e.params;
+  const n = (mudanca) => contar({ ...p, ...mudanca });
+  const op = (campo, valor, nome) => {
+    const k = n({ [campo]: valor });
+    return `<button data-acao="op" data-campo="${campo}" data-valor="${valor}" aria-pressed="${String(p[campo]) === String(valor)}"
+      ${k ? "" : 'class="zero"'}>${nome} <small>${k}</small></button>`;
+  };
+  const existentes = new Set(e.dados.imoveis.map((im) => im.tipo ?? "apartamento"));
+  const tipos = TIPOS.filter(([t]) => existentes.has(t)).map(([t, nome]) => {
+    const k = n({ tipos: [t] });
+    return `<button data-acao="tipo" data-tipo="${t}" aria-pressed="${p.tipos.includes(t)}" ${k ? "" : 'class="zero"'}>${nome} <small>${k}</small></button>`;
+  }).join("");
+  return `<section class="painel-filtros" id="painel-filtros" aria-label="Filtros">
+    <div class="campo"><label for="orcamento" class="rotulo">Até quanto por mês, tudo somado?</label>
+      <div class="orcamento-linha"><span class="valor-medio" id="valor-orcamento">${brl(p.orcamento)}</span>
+        <span class="nota-pe" id="conta-orcamento">${plural(contar(), "imóvel", "imóveis")}</span></div>
+      <input id="orcamento" type="range" min="1000" max="${ORCAMENTO_MAX}" step="100" value="${p.orcamento}" data-acao="orcamento"></div>
+    <div class="campo"><span class="rotulo">Quartos</span><div class="opcoes">${[1, 2, 3, 4].map((q) => op("quartos", q, `${q}+`)).join("")}</div></div>
+    <div class="campo"><span class="rotulo">Vaga de garagem</span><div class="opcoes">${op("vaga", false, "Tanto faz")}${op("vaga", true, "Preciso")}</div></div>
+    <div class="campo"><span class="rotulo">Mobília</span><div class="opcoes">${op("mobilia", "tanto", "Tanto faz")}${op("mobilia", "sim", "Mobiliado")}${op("mobilia", "nao", "Sem móveis")}</div></div>
+    <div class="campo"><span class="rotulo">Pet</span><div class="opcoes">${op("pet", false, "Não tenho")}${op("pet", true, "Tenho pet")}</div></div>
+    <div class="campo"><span class="rotulo">Tipo <span class="nota-pe">· nenhum marcado = todos</span></span><div class="opcoes">${tipos}</div></div>
+    <div class="barra-acoes"><button class="botao" data-acao="limpar-filtros">Limpar filtros</button>
+      <button class="botao primario" data-acao="filtros">Ver ${plural(contar(), "imóvel", "imóveis")}</button></div>
+  </section>`;
+}
+
+function htmlSugestoes(lista, atual) {
+  if (!lista.length) return "";
+  return `<div class="sugestoes"><span>${atual ? "Para ver mais:" : "Experimente:"}</span>
+    ${lista.slice(0, 3).map((s) => `<button data-acao="relaxar" data-mudanca="${esc(JSON.stringify(s.mudanca))}">${esc(s.texto)} <b>+${s.ganho}</b></button>`).join("")}</div>`;
 }
 
 function telaLista() {
@@ -366,18 +441,46 @@ function cartaoLista(m) {
 }
 
 // ---------- ficha ----------
-function abrirFicha(id, voltar = true) {
+function abrirFicha(id) {
   if (!imovelDe(id)) return;
+  // trocar de imóvel com a ficha aberta não empilha histórico: um "voltar" sempre fecha a ficha
+  if (e.ficha) history.replaceState({ ficha: id }, ""); else history.pushState({ ficha: id }, "");
   e.ficha = id;
   e.ativo = id;
-  if (voltar) history.pushState({ ficha: id }, "");
   document.getElementById("sobre").innerHTML = htmlFicha(id);
+  document.querySelector(".ficha")?.scrollTo(0, 0);
 }
 
 function fecharFicha() {
   e.ficha = null;
   document.getElementById("sobre").innerHTML = "";
   desenhar();
+}
+
+// ao sair do Radar a ficha não pode ficar por cima das outras telas
+function tirarFicha() {
+  if (!e.ficha) return;
+  e.ficha = null;
+  document.getElementById("sobre").innerHTML = "";
+  if (history.state?.ficha) history.back(); // o popstate encontra e.ficha vazio e não faz nada
+}
+
+function irPara(aba) {
+  tirarFicha();
+  e.aba = aba;
+  desenhar();
+  document.querySelector(".formulario,.minha-lista")?.scrollTo(0, 0);
+}
+
+let salvarTimer;
+function salvarDepois() {
+  clearTimeout(salvarTimer);
+  salvarTimer = setTimeout(salvarParams, 800);
+}
+
+function aplicarFiltros() {
+  if (e.aba === "radar") desenhar(); else manterRolagem();
+  if (e.params.pronto) salvarDepois();
 }
 
 function htmlFicha(id) {
@@ -531,7 +634,7 @@ function telaPreferencias() {
     return `<div class="bairro-grupo"><h3>${NOME_NIVEL[nivel]} <span class="nota-pe">· ${ajuda}</span></h3><div class="bairro-lista">
       ${bairros.map((b) => `<button class="bairro ${nivel}" data-acao="bairro" data-bairro="${esc(b)}">${esc(b)} <small>${e.dados.bairros[b]}</small></button>`).join("")}</div></div>`;
   }).join("");
-  return `<section class="formulario"><div>
+  return `<div class="preferencias"><section class="formulario"><div>
     <header><h1>${primeira ? `Oi, ${esc(e.nome.split(" ")[0])}! Vamos achar seu lugar` : "Preferências"}</h1>
       ${primeira ? '<p class="nota-pe">Leva um minuto, e você pode mudar tudo depois.</p>' : ""}</header>
     <div class="campo"><label for="orcamento">Quanto você topa pagar por mês, tudo somado?</label>
@@ -542,14 +645,16 @@ function telaPreferencias() {
     <div class="campo"><span class="rotulo">Precisa de vaga de garagem?</span><div class="opcoes">${op("vaga", false, "Tanto faz")}${op("vaga", true, "Preciso")}</div></div>
     <div class="campo"><span class="rotulo">Com móveis?</span><div class="opcoes">${op("mobilia", "tanto", "Tanto faz")}${op("mobilia", "sim", "Quero mobiliado")}${op("mobilia", "nao", "Sem móveis")}</div></div>
     <div class="campo"><span class="rotulo">Tem pet?</span><div class="opcoes">${op("pet", false, "Não")}${op("pet", true, "Tenho")}</div></div>
+    <div class="campo"><span class="rotulo">Que tipo de imóvel?</span><span class="ajuda">Nenhum marcado: aparecem todos.</span>
+      <div class="opcoes">${TIPOS.map(([t, nome]) => `<button data-acao="tipo" data-tipo="${t}" aria-pressed="${p.tipos.includes(t)}">${nome}</button>`).join("")}</div></div>
     <div class="campo"><span class="rotulo">Quer morar perto de onde?</span>
       <span class="ajuda">Quanto mais perto daqui, mais alto o imóvel aparece.</span>
       <div class="opcoes"><button data-acao="ponto" aria-pressed="true">${esc(ponto().nome ?? "Meu ponto")}</button><button data-acao="ponto">Mudar no mapa</button></div></div>
     <div class="campo"><span class="rotulo">Quais bairros?</span>
       <span class="ajuda">Toque num bairro para mudar de grupo. O número mostra quantos imóveis ele tem hoje.</span>
       <div class="bairros">${grupos}</div></div>
-    <div class="resumo-vivo" id="resumo-vivo"></div>
-  </div></section>`;
+  </div></section>
+  <div class="resumo-vivo" id="resumo-vivo"></div></div>`;
 }
 
 function atualizarResumoVivo() {
@@ -560,9 +665,13 @@ function atualizarResumoVivo() {
   const achados = lista.filter((im) => im.achado).length;
   const iguais = e.dados.imoveis.filter((im) => nivelDe(im.bairro) === "muito" && im.quartos === p.quartos && im.completo).map((im) => im.custo).sort((a, b) => a - b);
   const mediana = iguais.length >= 5 ? iguais[Math.floor(iguais.length / 2)] : null;
-  el.innerHTML = `<p><b>${plural(lista.length, "imóvel", "imóveis")} para você hoje</b>${achados ? `, ${plural(achados, "achado", "achados")}` : ""}</p>
-    ${mediana ? `<p class="suave">${plural(p.quartos, "quarto", "quartos")} nos bairros de "Quero muito" costuma sair por ${brl(mediana)} por mês.</p>` : ""}
-    <button class="botao primario" data-acao="concluir">${p.pronto ? "Salvar e ver o radar" : "Ver meu radar"}</button>`;
+  const dica = sugestoes("todos")[0];
+  el.innerHTML = `<div class="dentro"><div class="texto">
+      <p><b>${plural(lista.length, "imóvel", "imóveis")} para você hoje</b>${achados ? `, ${plural(achados, "achado", "achados")}` : ""}</p>
+      ${dica ? `<p class="suave">${esc(dica.texto)}: <button class="link" data-acao="relaxar" data-mudanca="${esc(JSON.stringify(dica.mudanca))}">+${dica.ganho} imóveis</button></p>` : ""}
+      ${mediana ? `<p class="suave">${plural(p.quartos, "quarto", "quartos")} nos bairros de "Quero muito" costuma sair por ${brl(mediana)}.</p>` : ""}
+    </div>
+    <button class="botao primario" data-acao="concluir">${p.pronto ? "Salvar e ver o radar" : "Ver meu radar"}</button></div>`;
 }
 
 function abrirPonto() {
@@ -683,8 +792,29 @@ document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-acao]");
   if (!b) return;
   const { acao, id } = b.dataset;
-  if (acao === "aba") { e.aba = b.dataset.aba; desenhar(); document.querySelector(".formulario,.minha-lista")?.scrollTo(0, 0); }
+  if (acao === "aba") irPara(b.dataset.aba);
   if (acao === "filtro") { e.filtro = b.dataset.filtro; desenhar(); document.querySelector(".lista").scrollTop = 0; }
+  if (acao === "filtros") {
+    e.filtrosAbertos = !e.filtrosAbertos;
+    desenhar();
+    if (!e.filtrosAbertos) document.querySelector(".lista").scrollTop = 0;
+  }
+  if (acao === "tipo") {
+    const t = b.dataset.tipo;
+    e.params.tipos = e.params.tipos.includes(t) ? e.params.tipos.filter((x) => x !== t) : [...e.params.tipos, t];
+    aplicarFiltros();
+  }
+  if (acao === "limpar-filtros") {
+    Object.assign(e.params, { quartos: PADRAO.quartos, vaga: false, mobilia: "tanto", tipos: [] });
+    aplicarFiltros();
+  }
+  if (acao === "relaxar") {
+    const mudanca = JSON.parse(b.dataset.mudanca);
+    const antes = Object.fromEntries(Object.keys(mudanca).map((k) => [k, e.params[k]]));
+    Object.assign(e.params, mudanca);
+    aplicarFiltros();
+    avisar("Filtro ajustado.", () => { Object.assign(e.params, antes); aplicarFiltros(); });
+  }
   if (acao === "abrir") abrirFicha(id);
   if (acao === "fechar-ficha") history.back();
   if (acao === "marcar") { alternar(id, b.dataset.status); desenharCartao(id, b); }
@@ -700,7 +830,7 @@ document.addEventListener("click", (ev) => {
   if (acao === "op") {
     const v = b.dataset.valor;
     e.params[b.dataset.campo] = v === "true" ? true : v === "false" ? false : /^\d+$/.test(v) ? Number(v) : v;
-    manterRolagem();
+    aplicarFiltros();
   }
   if (acao === "bairro") {
     const proximo = { muito: "pode", pode: "fora", fora: "muito" }[nivelDe(b.dataset.bairro)];
@@ -710,10 +840,10 @@ document.addEventListener("click", (ev) => {
   if (acao === "ponto") abrirPonto();
   if (acao === "concluir") {
     e.params.pronto = true;
+    clearTimeout(salvarTimer);
     salvarParams();
-    e.aba = "radar";
     e.filtro = "boas";
-    desenhar();
+    irPara("radar");
   }
 });
 
@@ -737,6 +867,8 @@ document.addEventListener("input", (ev) => {
   if (t.dataset.acao === "orcamento") {
     e.params.orcamento = Number(t.value);
     document.getElementById("valor-orcamento").textContent = brl(t.value);
+    const conta = document.getElementById("conta-orcamento");
+    if (conta) conta.textContent = plural(contar(), "imóvel", "imóveis");
     atualizarResumoVivo();
   }
 });
@@ -745,6 +877,8 @@ document.addEventListener("change", (ev) => {
   const t = ev.target;
   const { acao, id } = t.dataset;
   if (acao === "ordem") { e.ordem = t.value; desenhar(); document.querySelector(".lista").scrollTop = 0; }
+  if (acao === "orcamento" && e.aba === "radar") aplicarFiltros();
+  if (acao === "orcamento" && e.aba === "ajustes" && e.params.pronto) salvarDepois();
   if (acao === "nota") { mudarMarca(id, { nota: t.value.trim() || null, status: e.marcas.get(id)?.status ?? (t.value.trim() ? "favorito" : null) }); }
   if (acao === "visita") { mudarMarca(id, { visita_em: t.value || null, status: t.value ? "visitar" : e.marcas.get(id)?.status ?? null }); document.getElementById("sobre").innerHTML = htmlFicha(id); }
   if (acao === "selecionar") {
