@@ -689,13 +689,6 @@ function telaPreferencias() {
   const p = e.params;
   const primeira = !p.pronto;
   const op = (campo, valor, nome) => `<button data-acao="op" data-campo="${campo}" data-valor="${valor}" aria-pressed="${String(p[campo]) === String(valor)}">${nome}</button>`;
-  const grupos = ["muito", "pode", "fora"].map((nivel) => {
-    const bairros = Object.keys(e.dados.bairros).filter((b) => nivelDe(b) === nivel).sort((a, b) => a.localeCompare(b, "pt-BR"));
-    if (!bairros.length) return "";
-    const ajuda = { muito: "Aparecem primeiro", pode: "Aparecem depois", fora: "Não aparecem" }[nivel];
-    return `<div class="bairro-grupo"><h3>${NOME_NIVEL[nivel]} <span class="nota-pe">· ${ajuda}</span></h3><div class="bairro-lista">
-      ${bairros.map((b) => `<button class="bairro ${nivel}" data-acao="bairro" data-bairro="${esc(b)}">${esc(b)} <small>${e.dados.bairros[b]}</small></button>`).join("")}</div></div>`;
-  }).join("");
   return `<div class="preferencias"><section class="formulario"><div>
     <header><h1>${primeira ? `Oi, ${esc(e.nome.split(" ")[0])}! Vamos achar seu lugar` : "Preferências"}</h1>
       ${primeira ? '<p class="nota-pe">Leva um minuto, e você pode mudar tudo depois.</p>' : ""}</header>
@@ -713,8 +706,8 @@ function telaPreferencias() {
       <span class="ajuda">Quanto mais perto daqui, mais alto o imóvel aparece.</span>
       <div class="opcoes"><button data-acao="ponto" aria-pressed="true">${esc(ponto().nome ?? "Meu ponto")}</button><button data-acao="ponto">Mudar no mapa</button></div></div>
     <div class="campo"><span class="rotulo">Quais bairros?</span>
-      <span class="ajuda">Toque num bairro para mudar de grupo. O número mostra quantos imóveis ele tem hoje.</span>
-      <div class="bairros">${grupos}</div></div>
+      <span class="ajuda">"Quero muito" aparece primeiro, "Pode ser" depois, "Fora" não aparece. O número mostra quantos imóveis o bairro tem hoje.</span>
+      ${htmlBairros()}</div>
   </div></section>
   <div class="resumo-vivo" id="resumo-vivo"></div></div>`;
 }
@@ -762,6 +755,101 @@ function abrirPonto() {
       e.params.ponto = { ...escolhido, nome: janela.querySelector("#nome-ponto").value.trim() || "Meu ponto" };
       janela.remove();
       desenhar();
+    }
+  });
+}
+
+// ---------- bairros ----------
+// controle de três botões: escolher o nível direto, sem rodar por toque
+function botoesNivel(bairro, acao) {
+  return `<div class="nivel" role="group" aria-label="${esc(bairro)}">${["muito", "pode", "fora"].map((n) =>
+    `<button class="${n}" data-acao="${acao}" data-bairro="${esc(bairro)}" data-nivel="${n}" aria-pressed="${nivelDe(bairro) === n}">${NOME_NIVEL[n]}</button>`).join("")}</div>`;
+}
+
+function resumoNiveis() {
+  const conta = { muito: 0, pode: 0, fora: 0 };
+  for (const b of Object.keys(e.dados.bairros)) conta[nivelDe(b)]++;
+  return `${conta.muito} em Quero muito · ${conta.pode} em Pode ser · ${conta.fora} fora`;
+}
+
+// lista única em ordem alfabética: mudar o nível não tira a linha do lugar
+function htmlBairros() {
+  const bairros = Object.keys(e.dados.bairros).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return `<div class="bairros-topo"><span class="nota-pe">${resumoNiveis()}</span>
+      ${window.maplibregl ? '<button class="botao" data-acao="mapa-bairros">Escolher no mapa</button>' : ""}</div>
+    <div class="bairros">${bairros.map((b) => `<div class="bairro-linha ${nivelDe(b)}">
+      <span class="bairro-nome">${esc(b)} <small>${e.dados.bairros[b]}</small></span>${botoesNivel(b, "bairro")}</div>`).join("")}</div>`;
+}
+
+function definirNivel(bairro, nivel) {
+  e.params.niveis = { ...e.params.niveis, [bairro]: nivel };
+  if (e.params.pronto) salvarDepois(); // quem já concluiu não volta a apertar "Salvar": a mudança não pode se perder
+}
+
+function abrirMapaBairros() {
+  const janela = document.createElement("div");
+  janela.className = "janela-fundo";
+  janela.innerHTML = `<div class="janela" role="dialog" aria-label="Escolher bairros no mapa"><h2>Toque num bairro para escolher</h2>
+    <div class="mapa-ponto" id="mapa-bairros"></div>
+    <div class="escolha-bairro" aria-live="polite"></div>
+    <div class="barra-acoes"><button class="botao primario" data-pronto>Pronto</button></div></div>`;
+  document.body.append(janela);
+  const barra = janela.querySelector(".escolha-bairro");
+  const acento = getComputedStyle(document.documentElement).getPropertyValue("--acento").trim() || "#0f6b54";
+  const p = ponto();
+  const m = new maplibregl.Map({ container: "mapa-bairros", style: estiloMapa(), center: [p.lon, p.lat], zoom: 12.6, attributionControl: { compact: true } });
+  let geo = { type: "FeatureCollection", features: [] };
+  let pilulas = [];
+  let escolhido = null;
+  const mostrar = () => {
+    barra.innerHTML = escolhido
+      ? `<span class="bairro-nome"><b>${esc(escolhido)}</b> <small>${plural(e.dados.bairros[escolhido] ?? 0, "imóvel", "imóveis")}</small></span>${botoesNivel(escolhido, "nivel-mapa")}`
+      : `<span class="nota-pe">${resumoNiveis()}</span>`;
+    if (!m.getSource("bairros")) return;
+    // o nível vai como propriedade de cada contorno: a cor muda na hora, sem expressão com listas vazias
+    for (const f of geo.features) f.properties.nivel = nivelDe(f.properties.nome);
+    m.getSource("bairros").setData(geo);
+    m.setFilter("bairros-escolhido", ["==", ["get", "nome"], escolhido ?? ""]);
+    for (const x of pilulas) {
+      x.d.classList.toggle("muito", nivelDe(x.nome) === "muito");
+      x.d.classList.toggle("pode", nivelDe(x.nome) === "pode");
+    }
+  };
+  mostrar();
+  m.on("load", async () => {
+    try { geo = await (await fetch("bairros.geojson")).json(); } catch { /* sem contornos sobra a lista */ }
+    m.addSource("bairros", { type: "geojson", data: geo });
+    m.addLayer({
+      id: "bairros-fundo", type: "fill", source: "bairros",
+      paint: { "fill-color": acento, "fill-opacity": ["match", ["get", "nivel"], "muito", 0.55, "pode", 0.3, 0.04] },
+    });
+    m.addLayer({
+      id: "bairros-linha", type: "line", source: "bairros",
+      paint: { "line-color": ["match", ["get", "nivel"], "fora", "#8a948e", acento], "line-width": 1, "line-opacity": 0.8 },
+    });
+    m.addLayer({ id: "bairros-escolhido", type: "line", source: "bairros", paint: { "line-color": acento, "line-width": 3.5 }, filter: ["==", ["get", "nome"], ""] });
+    const casa = document.createElement("div");
+    casa.className = "ponto-casa";
+    new maplibregl.Marker({ element: casa }).setLngLat([p.lon, p.lat]).addTo(m);
+    pilulas = geo.features.map((f) => {
+      const d = document.createElement("div");
+      d.className = "pilula";
+      d.textContent = f.properties.nome;
+      new maplibregl.Marker({ element: d }).setLngLat([f.properties.lon, f.properties.lat]).addTo(m);
+      return { nome: f.properties.nome, d };
+    });
+    m.on("mouseenter", "bairros-fundo", () => { m.getCanvas().style.cursor = "pointer"; });
+    m.on("mouseleave", "bairros-fundo", () => { m.getCanvas().style.cursor = ""; });
+    m.on("click", "bairros-fundo", (ev) => { escolhido = ev.features[0].properties.nome; mostrar(); });
+    mostrar();
+  });
+  janela.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (b?.dataset.acao === "nivel-mapa") { definirNivel(b.dataset.bairro, b.dataset.nivel); mostrar(); }
+    if (b?.hasAttribute("data-pronto")) {
+      m.remove();
+      janela.remove();
+      manterRolagem(); // redesenha a lista e o resumo vivo com os níveis novos
     }
   });
 }
@@ -895,10 +983,10 @@ document.addEventListener("click", (ev) => {
     aplicarFiltros();
   }
   if (acao === "bairro") {
-    const proximo = { muito: "pode", pode: "fora", fora: "muito" }[nivelDe(b.dataset.bairro)];
-    e.params.niveis = { ...e.params.niveis, [b.dataset.bairro]: proximo };
+    definirNivel(b.dataset.bairro, b.dataset.nivel);
     manterRolagem();
   }
+  if (acao === "mapa-bairros") abrirMapaBairros();
   if (acao === "ponto") abrirPonto();
   if (acao === "concluir") {
     e.params.pronto = true;
