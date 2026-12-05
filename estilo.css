@@ -485,3 +485,40 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- minha lista: ordenar, comparar e preço ---------- */
+.barra-lista .barra-acoes { flex-wrap: wrap; }
+.ordem-lista { align-self: flex-end; font-size: 13px; color: var(--suave); }
+.ordem-lista select { border: 0; background: none; font-size: 13px; color: var(--texto); font-weight: 600; padding: 2px; }
+.detalhe-lista { white-space: normal; }
+.baixou { color: var(--acento); font-weight: 600; }
+.aviso-baixou { margin-top: 6px; padding: 8px 12px; border-radius: 10px; background: var(--acento-suave); color: var(--acento); font-size: 14px; font-weight: 600; }
+.aviso-baixou .link { margin-left: 4px; }
+
+/* comparação: tela cheia no celular, janela larga no computador */
+.comparacao-fundo { align-items: stretch; }
+.comparacao { width: 100%; height: 100dvh; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--cartao); }
+.comparacao-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.comparacao-topo h2 { font-size: 18px; }
+.comparacao-topo .icone-botao { flex: none; padding: 0 12px; }
+.comparacao-tabela { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--linha); border-radius: 10px; }
+/* colunas iguais; abaixo da largura mínima a tabela rola para o lado */
+.comparacao table { --rotulo: 104px; --col: 132px; border-collapse: separate; border-spacing: 0; font-size: 14px; table-layout: fixed; width: max(100%, calc(var(--rotulo) + var(--n) * var(--col))); }
+.comparacao th, .comparacao td { padding: 8px 10px; border-bottom: 1px solid var(--linha); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.comparacao thead th, .comparacao thead td { position: sticky; top: 0; z-index: 1; background: var(--cartao); }
+/* a coluna dos rótulos fica parada enquanto as colunas dos imóveis rolam para o lado */
+.comparacao th[scope="row"], .comparacao thead td { position: sticky; left: 0; z-index: 1; background: var(--fundo); color: var(--suave); font-weight: 600; font-size: 13px; }
+.comparacao thead td { width: var(--rotulo); }
+.comparacao thead td { z-index: 2; }
+.comparacao thead th .foto { width: 100%; height: 84px; margin-bottom: 6px; }
+.comparacao thead th span { display: block; font-weight: 700; }
+.comparacao thead th small { display: block; font-weight: 400; color: var(--suave); }
+.comparacao td.melhor { background: var(--acento-suave); color: var(--acento); font-weight: 700; }
+.comparacao td.melhor b { color: inherit; }
+.comparacao .sem { color: var(--suave); }
+
+@media (min-width: 900px) {
+  .comparacao-fundo { align-items: center; }
+  .comparacao { width: min(1100px, 94vw); height: auto; max-height: 92dvh; border-radius: 16px; padding: 16px; }
+  .comparacao table { --rotulo: 140px; --col: 170px; }
+}

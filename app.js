@@ -273,7 +273,9 @@ function imovelDe(id) {
 async function mudarMarca(id, mudancas) {
   const atual = e.marcas.get(id) ?? { imovel: id };
   const im = imovelDe(id);
-  const nova = { ...atual, ...mudancas, copia: im ? copiaDe({ ...atual.copia, ...im }) : atual.copia, atualizado_em: new Date().toISOString() };
+  // custo_guardado: o da primeira vez na lista, para "baixou desde que você guardou" não sumir quando a pessoa mexe no imóvel
+  const copia = im ? { ...copiaDe({ ...atual.copia, ...im }), custo_guardado: atual.copia?.custo_guardado ?? atual.copia?.custo ?? im.custo } : atual.copia;
+  const nova = { ...atual, ...mudancas, copia, atualizado_em: new Date().toISOString() };
   if (nova.status) e.marcas.set(id, nova);
   else if (nova.nota) { nova.status = "favorito"; e.marcas.set(id, nova); } else e.marcas.delete(id);
   gravar("alugar_marcas", [...e.marcas.values()]);
@@ -398,18 +400,26 @@ function telaLista() {
   const ativos = marcas.filter((m) => m.status !== "descartado");
   const n = e.selecionados.size;
   const secao = (s) => {
-    const ms = marcas.filter((m) => m.status === s);
+    const ms = ordenarLista(marcas.filter((m) => m.status === s));
     if (!ms.length) return "";
     return `<h2>${STATUS[s]} (${ms.length})</h2>${ms.map(cartaoLista).join("")}`;
   };
+  const baixaram = ativos.filter((m) => variacaoDesdeGuardou(m) < 0).length;
   return `<section class="minha-lista">
     <div class="barra-lista"><h1>Minha lista</h1>
       <div class="barra-acoes">
         <button class="botao primario" data-acao="mensagem" ${n ? "" : "disabled"}>${ICONE.whats}Mandar${n ? ` (${n})` : ""}</button>
+        <button class="botao" data-acao="comparar" ${n >= 2 && n <= COMPARAR_MAX ? "" : "disabled"}>${n > COMPARAR_MAX ? `Comparar: até ${COMPARAR_MAX}` : `Comparar${n >= 2 ? ` (${n})` : ""}`}</button>
         <button class="botao" data-acao="baixar" ${marcas.length ? "" : "disabled"}>Baixar planilha</button>
       </div>
-      ${ativos.length && !n ? '<p class="nota-pe">Marque os imóveis para mandar no WhatsApp.</p>' : ""}
+      ${ativos.length && !n ? '<p class="nota-pe">Selecione imóveis para mandar no WhatsApp ou comparar lado a lado.</p>' : ""}
+      ${n === 1 ? '<p class="nota-pe">Selecione mais um para comparar.</p>' : ""}
+      ${n > COMPARAR_MAX ? `<p class="nota-pe">Para comparar, deixe até ${COMPARAR_MAX} selecionados.</p>` : ""}
+      ${marcas.length > 1 ? `<label class="ordem-lista">Ordem: <select data-acao="ordem-lista" aria-label="Ordem da minha lista">
+        ${ORDENS_LISTA.map(([v, t]) => `<option value="${v}" ${ordemLista === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
     </div>
+    ${baixaram ? `<p class="aviso-baixou">${plural(baixaram, "imóvel da sua lista baixou", "imóveis da sua lista baixaram")} de preço.
+      ${ordemLista === "baixou" ? "" : '<button class="link" data-acao="ordem-baixou">Ver primeiro</button>'}</p>` : ""}
     ${marcas.length ? ["visitar", "favorito", "visitado", "descartado"].map(secao).join("")
       : '<p class="vazio">Ainda vazia. No Radar, toque na estrela para guardar um imóvel aqui.</p>'}
   </section>`;
@@ -420,25 +430,152 @@ function cartaoLista(m) {
   if (!im) return "";
   const noAr = e.porId.has(m.imovel);
   const atual = e.porId.get(m.imovel);
-  const mudou = atual && m.copia?.custo && atual.custo !== m.copia.custo;
+  const dif = variacaoDesdeGuardou(m);
   const detalhe = [
     noAr ? "" : '<span class="saiu">Saiu do ar</span>',
-    mudou ? `<span class="${atual.custo < m.copia.custo ? "" : "saiu"}">Era ${brl(m.copia.custo)}</span>` : "",
+    dif < 0 ? `<span class="baixou">Baixou ${brl(-dif)} desde que você guardou</span>` : "",
+    dif > 0 ? `<span class="saiu">Subiu ${brl(dif)} desde que você guardou</span>` : "",
+    atual?.baixou_de && atual.baixou_em ? `Preço baixou em ${dataCurta(atual.baixou_em)}` : "",
     m.visita_em ? `Visita: ${esc(new Date(m.visita_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}` : "",
   ].filter(Boolean).join(" · ");
   return `<article class="cartao">
     <label class="marcar"><input type="checkbox" data-acao="selecionar" data-id="${esc(m.imovel)}" ${e.selecionados.has(m.imovel) ? "checked" : ""}>
-      Incluir na mensagem</label>
+      Selecionar</label>
     <button data-acao="abrir" data-id="${esc(m.imovel)}" aria-label="Abrir ${esc(endereco(im))}">${foto(im)}</button>
     <button class="corpo" data-acao="abrir" data-id="${esc(m.imovel)}" style="text-align:left">
       <span class="preco">${brl(im.custo)}<small> /mês</small></span>
       <span class="linha">${esc(resumoFisico(im))}</span>
       <span class="linha">${esc(comoChegar(im))}</span>
-      ${detalhe ? `<span class="linha">${detalhe}</span>` : ""}
+      ${detalhe ? `<span class="linha detalhe-lista">${detalhe}</span>` : ""}
     </button>
     ${m.nota ? `<p class="anotacao">${esc(m.nota)}</p>` : ""}
   </article>`;
 }
+
+// ---------- minha lista: ordem, preço desde que guardou, comparação ----------
+const ORDENS_LISTA = [["situacao", "Situação"], ["custo", "Menor custo"], ["perto", "Mais perto"], ["baixou", "Baixou de preço"],
+  ["visita", "Visita marcada"], ["recentes", "Guardados por último"]];
+const COMPARAR_MAX = 4;
+let ordemLista = ORDENS_LISTA.some(([v]) => v === ler("alugar_ordem_lista")) ? ler("alugar_ordem_lista") : "situacao";
+
+// negativo = baixou; marcas de antes do custo_guardado comparam com a última cópia
+function variacaoDesdeGuardou(m) {
+  const atual = e.porId.get(m.imovel);
+  const guardado = m.copia?.custo_guardado ?? m.copia?.custo;
+  return atual && guardado ? atual.custo - guardado : 0;
+}
+
+// "situacao" mantém a ordem de hoje (a do servidor, mais recentes primeiro); as outras ordenam dentro de cada seção
+function ordenarLista(ms) {
+  const im = (m) => imovelDe(m.imovel) ?? {};
+  const chave = {
+    custo: (m) => im(m).custo ?? Infinity,
+    perto: (m) => minutos(im(m)) ?? Infinity,
+    // maior queda desde que guardou; empate: quanto o anúncio baixou
+    baixou: (m) => variacaoDesdeGuardou(m) * 1000 - Math.max(0, (im(m).baixou_de ?? 0) - (im(m).aluguel ?? 0)),
+    visita: (m) => (m.visita_em ? new Date(m.visita_em).getTime() : Infinity),
+    recentes: (m) => -new Date(m.atualizado_em ?? 0).getTime(),
+  }[ordemLista];
+  if (!chave) return ms;
+  return [...ms].sort((a, b) => {
+    const x = chave(a), y = chave(b);
+    return x === y ? 0 : x < y ? -1 : 1; // Infinity - Infinity daria NaN
+  });
+}
+
+function mudarOrdemLista(v) {
+  ordemLista = v;
+  gravar("alugar_ordem_lista", v);
+  desenhar();
+  document.querySelector(".minha-lista")?.scrollTo(0, 0);
+}
+
+function textoLadeira(l) {
+  if (l == null) return null;
+  return l >= 15 ? `Bem inclinada (${String(l).replace(".", ",")}%)` : l >= 8 ? "Alguma subida" : "Plana ou quase";
+}
+
+// cada linha: rótulo, conteúdo (html já escapado), número para achar o melhor e se o melhor é o menor ou o maior
+function linhasComparacao(im, m) {
+  const atual = e.porId.get(m.imovel);
+  const semCusto = (v) => (v ? brl(v) : im.completo ? "não tem" : null);
+  const min = minutos(im);
+  const dif = variacaoDesdeGuardou(m);
+  const baixou = [
+    dif < 0 ? `${brl(-dif)} desde que você guardou` : dif > 0 ? `<span class="saiu">Subiu ${brl(dif)}</span>` : "",
+    atual?.baixou_de ? `De ${brl(atual.baixou_de)} em ${dataCurta(atual.baixou_em)}` : "",
+  ].filter(Boolean).join("<br>");
+  const situacao = { favorito: "Favorito", visitar: "Quero visitar", visitado: "Já visitei", descartado: "Descartado" }[m.status];
+  const links = (im.links ?? []).map(([f, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(NOME_FONTE[f] ?? f)}</a>`).join("<br>");
+  return [
+    ["Total por mês", `<b>${brl(im.custo)}</b>${im.completo ? "" : " ou mais"}`, im.custo, "min"],
+    ["Aluguel", im.aluguel ? brl(im.aluguel) : null, im.aluguel, "min"],
+    ["Condomínio", semCusto(im.condominio), im.condominio ?? (im.completo ? 0 : null), "min"],
+    ["IPTU", semCusto(im.iptu), im.iptu ?? (im.completo ? 0 : null), "min"],
+    ["R$/m²", im.area ? brl(im.custo / im.area) : null, im.area ? im.custo / im.area : null, "min"],
+    ["Área", im.area ? `${Math.round(im.area)} m²` : null, im.area, "max"],
+    ["Quartos", im.quartos, im.quartos, "max"],
+    ["Suítes", im.suites, im.suites, "max"],
+    ["Banheiros", im.banheiros || null, im.banheiros || null, "max"],
+    ["Vagas", im.vagas != null ? (im.vagas || "sem vaga") : null, im.vagas, "max"],
+    ["Andar", im.andar_min != null ? `${im.andar_min}º a ${im.andar_max}º` : null],
+    ["Mobília", { sim: "Mobiliado", semi: "Semi", nao: "Sem móveis" }[im.mobiliado]],
+    ["Pet", im.pet === 1 ? "Aceita" : im.pet === 0 ? "Não aceita" : null],
+    [`A pé até ${esc(ponto().nome ?? "seu ponto")}`, min == null ? null : min > 45 ? `${distKm(im, ponto()).toFixed(1).replace(".", ",")} km` : `${min} min`, min, "min"],
+    ["Rua", textoLadeira(im.ladeira), im.ladeira, "min"],
+    ["Barulho", im.ruido_faixa ? esc(im.ruido_faixa) : null, im.ruido, "min"],
+    ["Baixou de preço", baixou || null],
+    ["Anunciado em", im.novo_em ? dataCurta(im.novo_em) : null],
+    ["Situação", situacao ? `${situacao}${atual ? "" : '<br><span class="saiu">Saiu do ar</span>'}` : null],
+    ["Minha nota", m.nota ? esc(m.nota) : null],
+    ["Anúncio", links || null],
+  ];
+}
+
+function htmlComparacao(ids) {
+  const itens = ids.map((id) => ({ im: imovelDe(id), m: e.marcas.get(id) ?? { imovel: id } })).filter((x) => x.im);
+  const colunas = itens.map(({ im, m }) => linhasComparacao(im, m));
+  const linhas = colunas[0].map(([rotulo, , , sentido], i) => {
+    const nums = colunas.map((c) => c[i][2]).filter((v) => v != null && !Number.isNaN(v));
+    // só destaca quando há diferença: empate entre todos não ajuda a escolher
+    const melhor = sentido && nums.length >= 2 && new Set(nums).size > 1 ? (sentido === "min" ? Math.min(...nums) : Math.max(...nums)) : null;
+    const celulas = colunas.map((c) => {
+      const [, html, num] = c[i];
+      return `<td${melhor != null && num === melhor ? ' class="melhor"' : ""}>${html ?? '<span class="sem">—</span>'}</td>`;
+    }).join("");
+    return `<tr><th scope="row">${rotulo}</th>${celulas}</tr>`;
+  }).join("");
+  const topo = itens.map(({ im }) => `<th scope="col">${foto(im)}<span>${esc(im.bairro)}</span><small>${esc(im.rua ?? rotuloTipo(im))}</small></th>`).join("");
+  return `<div class="janela-fundo comparacao-fundo"><div class="comparacao" role="dialog" aria-label="Comparar imóveis">
+    <div class="comparacao-topo"><h2>Comparar ${plural(itens.length, "imóvel", "imóveis")}</h2>
+      <button class="icone-botao" data-acao="fechar-comparacao">${ICONE.fechar}Fechar</button></div>
+    <p class="nota-pe">Em destaque, o melhor de cada linha.</p>
+    <div class="comparacao-tabela"><table style="--n: ${itens.length}"><thead><tr><td></td>${topo}</tr></thead><tbody>${linhas}</tbody></table></div>
+  </div></div>`;
+}
+
+// abre como a ficha: um passo no histórico, para o "voltar" do celular fechar a comparação
+function abrirComparacao() {
+  const ids = [...e.selecionados].filter((id) => imovelDe(id)).slice(0, COMPARAR_MAX);
+  if (ids.length < 2) return;
+  document.querySelector(".comparacao-fundo")?.remove();
+  document.body.insertAdjacentHTML("beforeend", htmlComparacao(ids));
+  history.pushState({ comparar: true }, "");
+}
+
+function fecharComparacao() {
+  if (history.state?.comparar) history.back(); else document.querySelector(".comparacao-fundo")?.remove();
+}
+
+addEventListener("popstate", () => { if (!history.state?.comparar) document.querySelector(".comparacao-fundo")?.remove(); });
+addEventListener("keydown", (ev) => { if (ev.key === "Escape" && document.querySelector(".comparacao-fundo")) fecharComparacao(); });
+document.addEventListener("click", (ev) => {
+  const acao = ev.target.closest("[data-acao]")?.dataset.acao;
+  if (acao === "comparar") abrirComparacao();
+  if (acao === "fechar-comparacao") fecharComparacao();
+  if (acao === "ordem-baixou") mudarOrdemLista("baixou");
+});
+document.addEventListener("change", (ev) => { if (ev.target.dataset.acao === "ordem-lista") mudarOrdemLista(ev.target.value); });
 
 // ---------- ficha ----------
 function abrirFicha(id) {
@@ -602,10 +739,10 @@ function abrirMensagem(ids) {
 }
 
 function baixarPlanilha() {
-  const cols = ["Situação", "Bairro", "Endereço", "Total por mês", "Aluguel", "Condomínio", "IPTU", "Quartos", "Área", "Vagas", "Visita", "Notas", "Link", "No ar"];
+  const cols = ["Situação", "Bairro", "Endereço", "Total por mês", "Custo quando guardei", "Aluguel", "Condomínio", "IPTU", "Quartos", "Área", "Vagas", "Visita", "Notas", "Link", "No ar"];
   const linhas = [...e.marcas.values()].map((m) => {
     const im = imovelDe(m.imovel) ?? {};
-    return [STATUS[m.status], im.bairro, im.rua, im.custo, im.aluguel, im.condominio, im.iptu, im.quartos, im.area, im.vagas, m.visita_em, m.nota, linkPrincipal(im), e.porId.has(m.imovel) ? "sim" : "não"];
+    return [STATUS[m.status], im.bairro, im.rua, im.custo, m.copia?.custo_guardado ?? m.copia?.custo, im.aluguel, im.condominio, im.iptu, im.quartos, im.area, im.vagas, m.visita_em, m.nota, linkPrincipal(im), e.porId.has(m.imovel) ? "sim" : "não"];
   });
   const csv = [cols, ...linhas].map((l) => l.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(";")).join("\r\n");
   const a = document.createElement("a");
