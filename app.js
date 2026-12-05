@@ -370,6 +370,7 @@ function desenhar() {
       app.innerHTML = `<div class="tela">${abas()}<main class="conteudo"><div class="radar">
         <div class="mapa-caixa"><div id="mapa"></div><div class="legenda">
           <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.novo}"></i>Novo</span><span><i style="background:${COR.normal}"></i>Outros</span>
+          <button data-acao="destaque-lista" aria-pressed="${destaqueLista}" title="Mostrar a Minha lista no mapa, mesmo fora dos filtros"><i class="ouro"></i>Minha lista</button>
         </div></div>
         <section class="lista" aria-label="Imóveis"></section></div></main></div>`;
       iniciarMapa();
@@ -645,6 +646,7 @@ function abrirFicha(id) {
   if (e.ficha) history.replaceState({ ficha: id }, ""); else history.pushState({ ficha: id }, "");
   e.ficha = id;
   e.ativo = id;
+  realcarAtivo();
   document.getElementById("sobre").innerHTML = htmlFicha(id);
   document.querySelector(".ficha")?.scrollTo(0, 0);
 }
@@ -1009,16 +1011,8 @@ function iniciarMapa() {
     m.addSource("bairros", { type: "geojson", data: bairros });
     m.addLayer({ id: "bairros-fundo", type: "fill", source: "bairros", paint: { "fill-color": "#0f6b54", "fill-opacity": 0.07 }, filter: ["in", ["get", "nome"], ["literal", []]] });
     m.addLayer({ id: "bairros-linha", type: "line", source: "bairros", paint: { "line-color": "#0f6b54", "line-width": 1, "line-opacity": 0.45 }, filter: ["in", ["get", "nome"], ["literal", []]] });
-    m.addSource("pontos", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    m.addLayer({
-      id: "pontos", type: "circle", source: "pontos",
-      paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4, 15, 8],
-        "circle-color": ["match", ["get", "cat"], "achado", COR.achado, "novo", COR.novo, COR.normal],
-        "circle-stroke-color": ["case", ["get", "marcado"], "#e0a800", "#ffffff"],
-        "circle-stroke-width": ["case", ["get", "marcado"], 2.5, 1.2],
-      },
-    });
+    m.addSource("pontos", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "id" });
+    adicionarCamadasPontos(m);
     const el = document.createElement("div");
     el.className = "ponto-casa";
     el.title = p.nome ?? "";
@@ -1029,16 +1023,20 @@ function iniciarMapa() {
       d.textContent = f.properties.nome;
       return { nome: f.properties.nome, d, marcador: new maplibregl.Marker({ element: d }).setLngLat([f.properties.lon, f.properties.lat]) };
     });
-    m.on("mouseenter", "pontos", () => { m.getCanvas().style.cursor = "pointer"; });
-    m.on("mouseleave", "pontos", () => { m.getCanvas().style.cursor = ""; });
-    m.on("click", "pontos", (ev) => clicarPontos(ev));
+    m.on("mousemove", (ev) => {
+      const id = idsMaisPerto(ev)[0] ?? null;
+      m.getCanvas().style.cursor = id ? "pointer" : "";
+      realcar(id);
+    });
+    m.on("mouseout", () => realcar(null));
+    m.on("click", "pontos-alvo", (ev) => clicarPontos(ev));
     atualizarMapa();
   });
 }
 
 function clicarPontos(ev) {
-  const fs = ev.features;
-  const ids = [...new Set(fs.map((f) => f.properties.id))];
+  const ids = idsMaisPerto(ev);
+  if (!ids.length) return;
   if (ids.length === 1) { abrirFicha(ids[0]); return; }
   const d = document.createElement("div"); // mesmo prédio: vários imóveis no mesmo lugar
   d.innerHTML = ids.slice(0, 8).map((id) => {
@@ -1055,12 +1053,30 @@ function clicarPontos(ev) {
 function atualizarMapa() {
   const m = e.mapa;
   if (!m?.getSource?.("pontos")) return;
-  const features = visiveis().filter((im) => im.lat != null).map((im) => ({
-    type: "Feature",
-    geometry: { type: "Point", coordinates: [im.lon, im.lat] },
-    properties: { id: im.id, cat: categoria(im), marcado: e.marcas.has(im.id) },
-  }));
+  const lista = visiveis();
+  const noFiltro = new Set(lista.map((im) => im.id));
+  const pontos = new Map();
+  const incluir = (im, extra) => {
+    if (im?.lat == null || pontos.has(im.id)) return;
+    const destaque = { lista: false, fora: false, saiu: false, ...extra };
+    pontos.set(im.id, {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [im.lon, im.lat] },
+      properties: { id: im.id, cat: categoria(im), preco: precoCurto(im.custo), ...destaque,
+        ordem: destaque.lista ? 3 : { achado: 2, novo: 1, normal: 0 }[categoria(im)] },
+    });
+  };
+  // a Minha lista aparece mesmo fora dos filtros: é o que a pessoa já escolheu acompanhar
+  if (destaqueLista) {
+    for (const [id, marca] of e.marcas) {
+      if (marca.status === "descartado") continue;
+      incluir(imovelDe(id), { lista: true, fora: !noFiltro.has(id), saiu: !e.porId.has(id) });
+    }
+  }
+  for (const im of lista) incluir(im);
+  const features = [...pontos.values()];
   m.getSource("pontos").setData({ type: "FeatureCollection", features });
+  realcarAtivo();
   const dentro = Object.keys(e.dados.bairros).filter((b) => nivelDe(b) !== "fora");
   const filtro = ["in", ["get", "nome"], ["literal", dentro]];
   m.setFilter("bairros-fundo", filtro);
@@ -1073,6 +1089,123 @@ function atualizarMapa() {
   const pt = ponto();
   e.marcadorPonto?.setLngLat([pt.lon, pt.lat]);
 }
+
+let destaqueLista = ler("alugar_destaque_lista") ?? true;
+let realcado = null; // imóvel com o mouse em cima, no mapa ou na lista
+let ativoNoMapa = null;
+
+// as cores do mapa não leem as variáveis do CSS: seguem o tema do aparelho, como o estilo do mapa
+function coresMapa() {
+  const escuro = matchMedia("(prefers-color-scheme: dark)").matches;
+  return escuro
+    ? { ouro: "#e6b84a", saiu: "#7d8680", acento: "#4cc3a0", texto: "#eef1ed", halo: "#131614", borda: "#1c211e" }
+    : { ouro: "#b37d00", saiu: "#9aa19c", acento: "#0f6b54", texto: "#1d231f", halo: "#ffffff", borda: "#ffffff" };
+}
+
+function precoCurto(v) {
+  if (v < 1000) return brl(v);
+  return `${(v / 1000).toFixed(1).replace(/\.0$/, "").replace(".", ",")} mil`;
+}
+
+function adicionarCamadasPontos(m) {
+  const c = coresMapa();
+  const lista = ["get", "lista"];
+  const estado = (k) => ["boolean", ["feature-state", k], false];
+  m.addLayer({
+    id: "pontos", type: "circle", source: "pontos",
+    layout: { "circle-sort-key": ["get", "ordem"] }, // achados e Minha lista por cima
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", lista, 5.5, 4], 15, ["case", lista, 10, 8]],
+      "circle-color": ["case", ["get", "saiu"], c.saiu, lista, c.ouro,
+        ["match", ["get", "cat"], "achado", COR.achado, "novo", COR.novo, COR.normal]],
+      "circle-opacity": ["case", ["get", "fora"], 0.55, 1],
+      "circle-stroke-color": c.borda,
+      "circle-stroke-width": ["case", lista, 2, 1.2],
+      "circle-stroke-opacity": ["case", ["get", "fora"], 0.55, 1],
+    },
+  });
+  // anel do imóvel aberto na ficha ou com o mouse em cima: muda por feature-state, sem refazer os dados
+  m.addLayer({
+    id: "pontos-anel", type: "circle", source: "pontos",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 8, 15, 13],
+      "circle-opacity": 0,
+      "circle-stroke-width": 3,
+      "circle-stroke-color": ["case", estado("ativo"), c.acento, c.texto],
+      "circle-stroke-opacity": ["case", ["any", estado("ativo"), estado("hover")], 1, 0],
+    },
+  });
+  // alvo invisível mais largo que o desenho: o dedo não precisa acertar um ponto de 8 px
+  m.addLayer({ id: "pontos-alvo", type: "circle", source: "pontos", paint: { "circle-radius": 14, "circle-opacity": 0 } });
+  // o preço só cabe com zoom alto; sem fontes no estilo, segue sem ele
+  if (m.getStyle().glyphs) {
+    m.addLayer({
+      id: "precos", type: "symbol", source: "pontos", minzoom: 14.5,
+      layout: {
+        "text-field": ["get", "preco"], "text-font": ["Noto Sans Bold"], "text-size": 11,
+        "text-anchor": "top", "text-offset": [0, 0.9],
+        "symbol-sort-key": ["-", 3, ["get", "ordem"]], // na disputa por espaço, ganham Minha lista e achados
+      },
+      paint: {
+        "text-color": ["case", lista, c.ouro, c.texto], "text-halo-color": c.halo, "text-halo-width": 1.5,
+        "text-opacity": ["case", ["get", "fora"], 0.6, 1],
+      },
+    });
+  }
+}
+
+// o ponto mais perto do toque, ou todos do mesmo lugar (vários imóveis no mesmo prédio)
+function idsMaisPerto(ev) {
+  const m = e.mapa;
+  if (!m?.getLayer("pontos-alvo")) return [];
+  const fs = m.queryRenderedFeatures(ev.point, { layers: ["pontos-alvo"] });
+  const comDist = fs.map((f) => {
+    const p = m.project(f.geometry.coordinates);
+    return { id: f.properties.id, d: Math.hypot(p.x - ev.point.x, p.y - ev.point.y) };
+  }).sort((a, b) => a.d - b.d);
+  if (!comDist.length) return [];
+  return [...new Set(comDist.filter((x) => x.d <= comDist[0].d + 2).map((x) => x.id))];
+}
+
+function realcar(id) {
+  if (realcado === id) { // a lista pode ter sido redesenhada por baixo do mouse
+    if (id) document.getElementById("c-" + id)?.classList.add("realce");
+    return;
+  }
+  const fonte = e.mapa?.getSource("pontos") ? "pontos" : null;
+  if (realcado) {
+    if (fonte) e.mapa.setFeatureState({ source: fonte, id: realcado }, { hover: false });
+    document.getElementById("c-" + realcado)?.classList.remove("realce");
+  }
+  realcado = id;
+  if (!id) return;
+  if (fonte) e.mapa.setFeatureState({ source: fonte, id }, { hover: true });
+  document.getElementById("c-" + id)?.classList.add("realce"); // só realça: rolar a lista tiraria a pessoa do lugar
+}
+
+function realcarAtivo() {
+  const m = e.mapa;
+  if (!m?.getSource?.("pontos")) return;
+  if (ativoNoMapa && ativoNoMapa !== e.ativo) m.setFeatureState({ source: "pontos", id: ativoNoMapa }, { ativo: false });
+  ativoNoMapa = e.ativo;
+  if (e.ativo) m.setFeatureState({ source: "pontos", id: e.ativo }, { ativo: true });
+}
+
+// mouse num cartão do Radar realça o ponto dele
+document.addEventListener("mouseover", (ev) => {
+  if (!e.mapa || ev.target.closest?.("#mapa")) return;
+  const c = ev.target.closest?.('.cartao[id^="c-"]');
+  realcar(c ? c.id.slice(2) : null);
+});
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest('[data-acao="destaque-lista"]');
+  if (!b) return;
+  destaqueLista = !destaqueLista;
+  gravar("alugar_destaque_lista", destaqueLista);
+  b.setAttribute("aria-pressed", destaqueLista);
+  atualizarMapa();
+});
 
 // ---------- ações ----------
 document.addEventListener("click", (ev) => {
