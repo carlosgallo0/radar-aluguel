@@ -485,3 +485,15 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- mapa ---------- */
+.legenda { align-items: center; }
+.legenda i.ouro { background: #b37d00; box-shadow: 0 0 0 1.5px #fff; }
+.legenda button { display: inline-flex; align-items: center; font-size: 11px; color: inherit; padding: 1px 6px; margin: -1px -4px -1px 0; border-radius: 6px; }
+.legenda button[aria-pressed="false"] { opacity: 0.5; text-decoration: line-through; }
+.legenda button[aria-pressed="true"] { background: rgb(179 125 0 / 14%); font-weight: 600; }
+.cartao.realce { border-color: var(--suave); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .legenda i.ouro { background: #e6b84a; }
+}
