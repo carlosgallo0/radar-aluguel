@@ -139,7 +139,68 @@ function cabe(im, p = e.params) {
 
 function boa(im, p = e.params) {
   if (!cabe(im, p)) return false;
-  return !(im.tipico && im.completo && im.custo > im.tipico * (1 + ACIMA_DO_TIPICO));
+  return !(im.parecido_forte && im.custo > im.tipico * (1 + ACIMA_DO_TIPICO));
+}
+
+// parecidos: a conta é feita aqui, sobre os anúncios do dia, e substitui a que vem do servidor
+const PARECIDOS = {
+  minimo: 6, // menos que isso no bairro: procura no raio
+  raioKm: 1.2,
+  areaFolga: 0.3, // área até 30% maior ou menor
+  dispersaoMax: 0.4, // intervalo interquartil do R$/m² sobre a mediana: acima disso os parecidos não combinam entre si
+  achadoMin: 400, // achado: pelo menos R$ 400 abaixo
+  achadoFracao: 0.15, // e pelo menos 15% abaixo do típico
+};
+
+function grupoTipo(im) { return im.tipo === "casa" ? "casa" : im.tipo === "outro" ? "outro" : "apto"; }
+
+function quantil(ordenados, q) {
+  const i = (ordenados.length - 1) * q;
+  const a = Math.floor(i);
+  return ordenados[a] + (ordenados[Math.min(a + 1, ordenados.length - 1)] - ordenados[a]) * (i - a);
+}
+
+function calcularParecidos(imoveis) {
+  // fichas compactas e de formato único: os imóveis têm campos opcionais diferentes, e ler deles no laço é bem mais lento
+  const bairros = new Map();
+  const comparaveis = new Map(); // quartos (4+ juntos) e grupo de tipo: só compara dentro do mesmo grupo
+  const fichas = imoveis.map((im) => {
+    if (!bairros.has(im.bairro)) bairros.set(im.bairro, bairros.size);
+    const ok = Boolean(im.completo) && im.area > 0 && im.custo > 0;
+    const f = { im, ok, area: im.area ?? 0, m2: ok ? im.custo / im.area : 0, bairro: bairros.get(im.bairro),
+      lat: im.lat ?? NaN, lon: im.lon ?? NaN, chave: `${Math.min(im.quartos ?? 0, 4)}|${grupoTipo(im)}` };
+    if (ok) {
+      if (!comparaveis.has(f.chave)) comparaveis.set(f.chave, []);
+      comparaveis.get(f.chave).push(f);
+    }
+    return f;
+  });
+  const grau = PARECIDOS.raioKm / 111.2; // corte rápido em graus antes da distância
+  for (const f of fichas) {
+    const im = f.im;
+    // sem conta aqui, nada do servidor fica valendo (atribuir em vez de delete: o delete deixa o objeto lento)
+    Object.assign(im, { tipico: null, abaixo: null, achado: 0, n_parecidos: 0, nivel_comp: null, parecido_forte: false });
+    if (!f.ok) continue;
+    const folga = f.area * PARECIDOS.areaFolga;
+    const cosLat = Math.cos((f.lat * Math.PI) / 180);
+    const noBairro = [], noRaio = [];
+    for (const o of comparaveis.get(f.chave)) {
+      if (o === f || Math.abs(o.area - f.area) > folga) continue;
+      if (o.bairro === f.bairro) noBairro.push(o.m2);
+      const dLat = o.lat - f.lat, dLon = o.lon - f.lon; // NaN sem coordenada: não entra
+      if (Math.abs(dLat) <= grau && Math.abs(dLon) <= grau * 1.1
+        && Math.hypot(dLat * 111.2, dLon * 111.2 * cosLat) <= PARECIDOS.raioKm) noRaio.push(o.m2);
+    }
+    const peloRaio = noBairro.length < PARECIDOS.minimo && noRaio.length > noBairro.length;
+    const m2 = (peloRaio ? noRaio : noBairro).sort((a, b) => a - b);
+    if (!m2.length) continue;
+    const mediana = quantil(m2, 0.5);
+    const tipico = Math.round(mediana * f.area);
+    const forte = m2.length >= PARECIDOS.minimo && (quantil(m2, 0.75) - quantil(m2, 0.25)) / mediana <= PARECIDOS.dispersaoMax;
+    const abaixo = tipico - im.custo;
+    Object.assign(im, { tipico, abaixo, n_parecidos: m2.length, nivel_comp: peloRaio ? "raio" : "bairro", parecido_forte: forte });
+    if (forte && abaixo >= Math.max(PARECIDOS.achadoMin, tipico * PARECIDOS.achadoFracao)) im.achado = 1;
+  }
 }
 
 // "Todos" também respeita os filtros: só não descarta quem está acima do preço dos parecidos
@@ -222,7 +283,7 @@ function comoChegar(im) {
 function selos(im) {
   const s = [];
   if (im.achado) s.push(`<span class="selo achado">${brl(im.abaixo)} abaixo de parecidos</span>`);
-  else if (im.abaixo >= 100) s.push(`<span class="selo bom">${brl(im.abaixo)} abaixo de parecidos</span>`);
+  else if (im.parecido_forte && im.abaixo >= 100) s.push(`<span class="selo bom">${brl(im.abaixo)} abaixo de parecidos</span>`);
   if (ehNovo(im)) s.push('<span class="selo novo">Novo</span>');
   if (im.baixou_de) s.push('<span class="selo bom">Baixou o preço</span>');
   if (im.mobiliado === "sim") s.push('<span class="selo">Mobiliado</span>');
@@ -522,7 +583,8 @@ function htmlFicha(id) {
         <p class="total">${brl(im.custo)}${im.completo ? "" : " ou mais"}</p>
         <div class="linhas">${linhasCusto}</div>
         ${im.seguro || im.taxa ? `<p class="nota-pe">No QuintoAndar entram ainda ${[im.seguro && `seguro incêndio de ${brl(im.seguro)}`, im.taxa && `taxa de ${brl(im.taxa)}`].filter(Boolean).join(" e ")} por mês.</p>` : ""}
-        ${im.tipico ? `<p class="nota-pe">Parecidos ${im.nivel_comp === "bairro" ? "neste bairro" : "na região"} saem por cerca de ${brl(im.tipico)} (${plural(im.n_parecidos, "imóvel comparado", "imóveis comparados")}).</p>` : ""}
+        ${im.parecido_forte ? `<p class="nota-pe">Parecidos ${im.nivel_comp === "bairro" ? "neste bairro" : "na região"} saem por cerca de ${brl(im.tipico)} (${plural(im.n_parecidos, "imóvel comparado", "imóveis comparados")}).</p>`
+          : im.n_parecidos ? `<p class="nota-pe">${im.n_parecidos < PARECIDOS.minimo ? `Poucos parecidos para comparar (${im.n_parecidos})` : "Os parecidos variam demais de preço para comparar"}.</p>` : ""}
         ${im.baixou_de ? `<p class="nota-pe">O aluguel baixou de ${brl(im.baixou_de)} em ${dataCurta(im.baixou_em)}.</p>` : ""}
         ${im.novo_em ? `<p class="nota-pe">Anunciado em ${dataCurta(im.novo_em)}.${diasDesde(im.novo_em) > 45 ? " Está no ar há um tempo: vale tentar negociar." : ""}${im.proposta ? " Aceita proposta pelo portal." : ""}</p>` : ""}
       </section>
@@ -922,6 +984,7 @@ async function iniciar() {
   e.vistoAnterior = perfil.visto_anterior;
   e.dados = await dadosDoDia(perfil.gerado_em);
   if (!e.dados) { erro("Os dados ainda não foram publicados. Tente mais tarde."); return; }
+  calcularParecidos(e.dados.imoveis); // depois do cache: o que fica guardado é o dado do servidor, a conta se refaz a cada carga
   e.porId = new Map(e.dados.imoveis.map((im) => [im.id, im]));
   e.marcas = new Map(perfil.marcas.map((m) => [m.imovel, m]));
   e.params = { ...PADRAO, ...perfil.params };
