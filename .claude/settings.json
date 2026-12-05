@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api repos/carlosgallo0/radar-aluguel/pulls *)",
+      "Bash(gh api -X PUT repos/carlosgallo0/radar-aluguel/pulls/*/merge *)",
+      "mcp__Supabase__list_tables",
+      "mcp__Supabase__execute_sql"
+    ]
+  }
+}
