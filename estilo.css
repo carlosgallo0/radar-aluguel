@@ -604,3 +604,14 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 @supports (field-sizing: content) {
   .digitavel.valor-medio input, .digitavel.valor-grande input { width: auto; }
 }
+/* outros lugares da pessoa: distância no cartão e marcador menor no mapa */
+.cartao .linha.suave { font-size: 13px; }
+.ponto-lugar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: #6b4fbb;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+}
+.opcoes button svg { width: 14px; height: 14px; vertical-align: -2px; margin-left: 2px; }

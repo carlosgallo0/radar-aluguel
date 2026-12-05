@@ -17,7 +17,12 @@ const NOME_NIVEL = { muito: "Quero muito", pode: "Pode ser", fora: "Fora" };
 const STATUS = {
   favorito: "Favoritos", visitar: "Quero visitar", visitado: "Já visitei", descartado: "Descartados",
 };
-const NOME_FONTE = { quintoandar: "QuintoAndar", netimoveis: "Netimóveis" };
+const NOME_FONTE = { quintoandar: "QuintoAndar", netimoveis: "Netimóveis", vivareal: "VivaReal" };
+const GARANTIA = {
+  sem_fiador: "Sem fiador", fiador: "Fiador", caucao: "Caução", seguro_fianca: "Seguro fiança",
+  titulo_capitalizacao: "Título de capitalização", cartao_credito: "Cartão de crédito",
+};
+const MAX_LUGARES = 5;
 const ICONE = {
   estrela: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.2.9-4.5 4.3 1.1 6.1-5.5-2.9-5.5 2.9 1.1-6.1L3.100 9.500l6.200-.9z"/></svg>',
   pino: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.100 7-11.500A7 7 0 0 0 5 9.500C5 14.900 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg>',
@@ -123,6 +128,17 @@ async function salvarParams() {
 function ponto() { return e.params.ponto ?? e.dados.ponto; }
 function nivelDe(bairro, p = e.params) { return p.niveis?.[bairro] ?? "fora"; }
 function minutos(im) { return im.lat == null ? null : minutosAPe(distKm(im, ponto())); }
+// outros lugares da pessoa (casa atual, trabalho, escola…): só mostram a distância, a ordem segue o ponto principal
+function lugares() { return (e.params.lugares ?? []).filter((l) => l?.lat != null && l?.lon != null); }
+function distanciaTexto(im, lugar) {
+  const km = distKm(im, lugar);
+  const m = minutosAPe(km);
+  return m > 45 ? `${km.toFixed(1).replace(".", ",")} km` : `${m} min a pé`;
+}
+function outrosLugares(im) {
+  if (im.lat == null) return "";
+  return lugares().map((l) => `${distanciaTexto(im, l)} de ${l.nome}`).join(" · ");
+}
 function ehNovo(im) {
   const d = diasDesde(im.novo_em);
   if (d === null) return false;
@@ -292,8 +308,7 @@ function resumoFisico(im) {
 function comoChegar(im) {
   const m = minutos(im);
   if (m === null) return im.bairro;
-  const p = ponto().nome ?? "seu ponto";
-  return `${im.bairro} · ${m > 45 ? `${distKm(im, ponto()).toFixed(1).replace(".", ",")} km` : `${m} min a pé`} de ${p}`;
+  return `${im.bairro} · ${distanciaTexto(im, ponto())} de ${ponto().nome ?? "seu ponto"}`;
 }
 
 function selos(im) {
@@ -304,6 +319,7 @@ function selos(im) {
   if (im.baixou_de) s.push('<span class="selo bom">Baixou o preço</span>');
   if (im.mobiliado === "sim") s.push('<span class="selo">Mobiliado</span>');
   if (im.pet === 1) s.push('<span class="selo">Aceita pet</span>');
+  if (im.garantia?.split(",").includes("sem_fiador")) s.push('<span class="selo">Sem fiador</span>');
   if (!im.completo) s.push('<span class="selo">Faltam custos</span>');
   return s.join("");
 }
@@ -322,6 +338,7 @@ function cartao(im) {
       <span class="preco">${brl(im.custo)}<small> /mês${im.completo ? "" : " ou mais"}</small></span>
       <span class="linha">${esc(resumoFisico(im))}</span>
       <span class="linha">${esc(comoChegar(im))}</span>
+      ${outrosLugares(im) ? `<span class="linha suave">${esc(outrosLugares(im))}</span>` : ""}
       <span class="selos">${selos(im)}</span>
     </button>
     <div class="acoes-cartao">
@@ -787,13 +804,19 @@ function htmlFicha(id) {
   const fotos = (im.fotos ?? (im.foto ? [im.foto] : []));
   // custo completo = o portal deu o total: o que falta na soma é condomínio ou IPTU que o imóvel não tem
   const custos = [["Aluguel", im.aluguel], ["Condomínio", im.condominio], ["IPTU", im.iptu]];
-  const linhasCusto = custos.map(([n, v]) => `<span>${n}</span><span class="v">${v ? brl(v) : im.completo ? "não tem" : "não informado"}</span>`).join("");
-  const andar = im.andar_min != null ? `${im.andar_min}º a ${im.andar_max}º` : null;
+  const linhasCusto = custos.map(([n, v]) => `<span>${n}</span><span class="v">${v ? brl(v) + (n === "Condomínio" && im.cond_estimado ? " (estimado)" : "") : im.completo ? "não tem" : "não informado"}</span>`).join("");
+  const andar = im.andar_min == null ? null
+    : (im.andar_min === im.andar_max ? `${im.andar_min}º` : `${im.andar_min}º a ${im.andar_max}º`) + (im.andar_estimado ? " (pelo prédio)" : "");
+  const elevador = im.elevador === 1 ? (im.elevador_estimado ? "Sim (pelo prédio)" : "Sim") : im.elevador === 0 ? "Não" : null;
+  const lances = im.tipo === "casa" || im.lances_max == null ? null : im.lances_max === 0 ? "Nenhum"
+    : im.lances_min === im.lances_max ? plural(im.lances_max, "lance", "lances") : `Até ${plural(im.lances_max, "lance", "lances")}`;
+  const garantia = im.garantia?.split(",").map((g) => GARANTIA[g]).filter(Boolean).join(", ");
   const fatos = [
     ["Quartos", im.quartos], ["Suítes", im.suites || null], ["Banheiros", im.banheiros], ["Vagas", im.vagas],
     ["Área", im.area ? `${Math.round(im.area)} m²` : null], ["Andar", andar],
+    ["Andares no prédio", im.andares ?? null], ["Elevador", elevador], ["Escada até a porta", lances],
     ["Mobília", { sim: "Mobiliado", semi: "Semi", nao: "Sem móveis" }[im.mobiliado]],
-    ["Pet", im.pet === 1 ? "Aceita" : null],
+    ["Pet", im.pet === 1 ? "Aceita" : im.pet === 0 ? "Não aceita" : null], ["Garantia", garantia || null],
   ].filter(([, v]) => v != null && v !== "");
   const perto = im.perto ?? {};
   const nomes = [["mercado", "mercado ou padaria", "mercados ou padarias"], ["farmacia", "farmácia ou saúde", "farmácias e saúde"],
@@ -813,11 +836,13 @@ function htmlFicha(id) {
     <div class="ficha-corpo">
       <h2>${esc(rotuloTipo(im))}${im.rua ? ` na ${esc(im.rua)}` : ""}</h2>
       <p class="nota-pe">${esc(comoChegar(im))}</p>
+      ${outrosLugares(im) ? `<p class="nota-pe">${esc(outrosLugares(im))}</p>` : ""}
       ${noAr ? "" : '<p class="saiu">Este anúncio saiu do ar. Os valores são os da última vez que ele apareceu.</p>'}
       <div class="selos">${noAr ? selos(im) : ""}</div>
       <section class="bloco"><h3>Quanto sai por mês</h3>
         <p class="total">${brl(im.custo)}${im.completo ? "" : " ou mais"}</p>
         <div class="linhas">${linhasCusto}</div>
+        ${im.cond_estimado ? `<p class="nota-pe">O anúncio diz condomínio de ${brl(im.cond_anunciado)}, o que parece erro de digitação. Usamos o típico do bairro para esse tamanho: confirme com o anunciante.</p>` : ""}
         ${im.seguro || im.taxa ? `<p class="nota-pe">No QuintoAndar entram ainda ${[im.seguro && `seguro incêndio de ${brl(im.seguro)}`, im.taxa && `taxa de ${brl(im.taxa)}`].filter(Boolean).join(" e ")} por mês.</p>` : ""}
         ${im.parecido_forte ? `<p class="nota-pe">Parecidos ${im.nivel_comp === "bairro" ? "neste bairro" : "na região"} saem por cerca de ${brl(im.tipico)} (${plural(im.n_parecidos, "imóvel comparado", "imóveis comparados")}).</p>`
           : im.n_parecidos ? `<p class="nota-pe">${im.n_parecidos < PARECIDOS.minimo ? `Poucos parecidos para comparar (${im.n_parecidos})` : "Os parecidos variam demais de preço para comparar"}.</p>` : ""}
@@ -838,7 +863,7 @@ function htmlFicha(id) {
         <input id="visita" class="campo-texto" type="datetime-local" data-acao="visita" data-id="${esc(id)}" value="${esc(m?.visita_em ?? "")}">
       </section>
       <div class="links">
-        ${(im.links ?? []).map(([f, u]) => `<a class="botao primario" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Ver no ${esc(NOME_FONTE[f] ?? f)}</a>`).join("")}
+        ${(im.links ?? []).map(([f, u]) => `<a class="botao primario" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${NOME_FONTE[f] ? `Ver no ${esc(NOME_FONTE[f])}` : "Ver no site da imobiliária"}</a>`).join("")}
         ${mapsUrl ? `<a class="botao" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">Ver no mapa</a>` : ""}
         <button class="botao" data-acao="mensagem-um" data-id="${esc(id)}">${ICONE.whats}Mandar</button>
       </div>
@@ -941,6 +966,10 @@ function telaPreferencias() {
     <div class="campo"><span class="rotulo">Quer morar perto de onde?</span>
       <span class="ajuda">Quanto mais perto daqui, mais alto o imóvel aparece.</span>
       <div class="opcoes"><button data-acao="ponto" aria-pressed="true">${esc(ponto().nome ?? "Meu ponto")}</button><button data-acao="ponto">Mudar no mapa</button></div></div>
+    <div class="campo"><span class="rotulo">Outros lugares importantes</span>
+      <span class="ajuda">Casa atual, trabalho, escola… Cada imóvel mostra a distância até eles.</span>
+      <div class="opcoes">${lugares().map((l, i) => `<button data-acao="tirar-lugar" data-i="${i}" aria-label="Tirar ${esc(l.nome)}">${esc(l.nome)} ${ICONE.fechar}</button>`).join("")}
+        ${lugares().length < MAX_LUGARES ? '<button data-acao="novo-lugar">Adicionar lugar</button>' : ""}</div></div>
     <div class="campo"><span class="rotulo">Quais bairros?</span>
       <span class="ajuda">"Quero muito" aparece primeiro, "Pode ser" depois, "Fora" não aparece. O número mostra quantos imóveis o bairro tem hoje.</span>
       ${htmlBairros()}</div>
@@ -965,13 +994,14 @@ function atualizarResumoVivo() {
     <button class="botao primario" data-acao="concluir">${p.pronto ? "Salvar e ver o radar" : "Ver meu radar"}</button></div>`;
 }
 
-function abrirPonto() {
+// alvo: "principal" (o ponto que ordena o radar) ou "novo" (mais um lugar só para ver a distância)
+function abrirPonto(alvo = "principal") {
   const janela = document.createElement("div");
   janela.className = "janela-fundo";
   janela.innerHTML = `<div class="janela" role="dialog" aria-label="Escolher ponto"><h2>Toque no mapa para escolher</h2>
     <div class="mapa-ponto" id="mapa-ponto"></div>
     <label class="nota-pe" for="nome-ponto">Nome deste lugar</label>
-    <input id="nome-ponto" class="campo-texto" value="${esc(ponto().nome ?? "")}" maxlength="30">
+    <input id="nome-ponto" class="campo-texto" value="${alvo === "novo" ? "" : esc(ponto().nome ?? "")}" maxlength="30" placeholder="${alvo === "novo" ? "Ex.: Casa atual, Trabalho" : ""}">
     <div class="barra-acoes"><button class="botao primario" data-ok>Usar este ponto</button><button class="botao" data-fechar>Cancelar</button></div></div>`;
   document.body.append(janela);
   let escolhido = { ...ponto() };
@@ -988,7 +1018,10 @@ function abrirPonto() {
     const b = ev.target.closest("button");
     if (b?.hasAttribute("data-fechar")) janela.remove();
     if (b?.hasAttribute("data-ok")) {
-      e.params.ponto = { ...escolhido, nome: janela.querySelector("#nome-ponto").value.trim() || "Meu ponto" };
+      const nome = janela.querySelector("#nome-ponto").value.trim();
+      const lugar = { lat: escolhido.lat, lon: escolhido.lon, nome: nome || (alvo === "novo" ? "Outro lugar" : "Meu ponto") };
+      if (alvo === "novo") e.params.lugares = [...lugares(), lugar];
+      else e.params.ponto = lugar;
       janela.remove();
       desenhar();
     }
@@ -1185,6 +1218,14 @@ function atualizarMapa() {
   }
   const pt = ponto();
   e.marcadorPonto?.setLngLat([pt.lon, pt.lat]);
+  if (e.marcadorPonto) e.marcadorPonto.getElement().title = pt.nome ?? "";
+  for (const mk of e.marcadoresLugares ?? []) mk.remove();
+  e.marcadoresLugares = lugares().map((l) => {
+    const el = document.createElement("div");
+    el.className = "ponto-lugar";
+    el.title = l.nome;
+    return new maplibregl.Marker({ element: el }).setLngLat([l.lon, l.lat]).addTo(m);
+  });
 }
 
 let destaqueLista = ler("alugar_destaque_lista") ?? true;
@@ -1360,6 +1401,11 @@ document.addEventListener("click", (ev) => {
   }
   if (acao === "mapa-bairros") abrirMapaBairros();
   if (acao === "ponto") abrirPonto();
+  if (acao === "novo-lugar") abrirPonto("novo");
+  if (acao === "tirar-lugar") {
+    e.params.lugares = lugares().filter((_, i) => i !== Number(b.dataset.i));
+    manterRolagem();
+  }
   if (acao === "concluir") {
     e.params.pronto = true;
     clearTimeout(salvarTimer);
