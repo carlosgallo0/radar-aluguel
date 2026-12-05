@@ -321,7 +321,7 @@ textarea { min-height: 72px; resize: vertical; }
 input[type="range"] { width: 100%; accent-color: var(--acento); }
 .opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.opcoes button, .bairro {
+.opcoes button {
   min-height: 38px;
   padding: 6px 12px;
   border: 1px solid var(--linha);
@@ -332,12 +332,6 @@ input[type="range"] { width: 100%; accent-color: var(--acento); }
 
 .opcoes button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); font-weight: 600; }
 .bairros { display: flex; flex-direction: column; gap: 10px; }
-.bairro-grupo h3 { font-size: 14px; margin-bottom: 5px; }
-.bairro-lista { display: flex; flex-wrap: wrap; gap: 6px; }
-.bairro small { color: var(--suave); }
-.bairro.muito { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); }
-.bairro.muito small { color: inherit; opacity: 0.8; }
-.bairro.pode { background: var(--acento-suave); border-color: var(--acento); }
 
 /* o resumo fica numa barra própria embaixo do formulário: nada passa por trás dele */
 .preferencias { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -486,6 +480,130 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
   * { transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* ---------- bairros ---------- */
+.bairros-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.bairros-topo .botao { min-height: 38px; padding: 6px 12px; font-size: 14px; }
+.bairros { gap: 0; border: 1px solid var(--linha); border-radius: 12px; background: var(--cartao); overflow: hidden; }
+
+.bairro-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border-top: 1px solid var(--linha);
+  border-left: 4px solid transparent;
+}
+
+.bairro-linha:first-child { border-top: 0; }
+.bairro-linha.muito { border-left-color: var(--acento); }
+.bairro-linha.pode { border-left-color: color-mix(in srgb, var(--acento) 40%, transparent); }
+.bairro-linha.fora .bairro-nome { color: var(--suave); }
+.bairro-nome { flex: 1 1 auto; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.bairro-nome small { color: var(--suave); font-size: 13px; }
+
+.nivel { display: flex; flex: none; border: 1px solid var(--linha); border-radius: 10px; overflow: hidden; }
+.nivel button { min-height: 38px; padding: 4px 9px; font-size: 13px; border-left: 1px solid var(--linha); white-space: nowrap; }
+.nivel button:first-child { border-left: 0; }
+.nivel button[aria-pressed="true"] { font-weight: 700; }
+.nivel .muito[aria-pressed="true"] { background: var(--acento); color: var(--acento-texto); }
+.nivel .pode[aria-pressed="true"] { background: var(--acento-suave); color: var(--texto); box-shadow: inset 0 0 0 1px var(--acento); }
+.nivel .fora[aria-pressed="true"] { background: var(--linha); color: var(--texto); }
+
+.escolha-bairro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 40px; }
+.pilula.pode { background: var(--acento-suave); color: var(--texto); }
+
+/* ---------- minha lista: ordenar, comparar e preço ---------- */
+.barra-lista .barra-acoes { flex-wrap: wrap; }
+.ordem-lista { align-self: flex-end; font-size: 13px; color: var(--suave); }
+.ordem-lista select { border: 0; background: none; font-size: 13px; color: var(--texto); font-weight: 600; padding: 2px; }
+.detalhe-lista { white-space: normal; }
+.baixou { color: var(--acento); font-weight: 600; }
+.aviso-baixou { margin-top: 6px; padding: 8px 12px; border-radius: 10px; background: var(--acento-suave); color: var(--acento); font-size: 14px; font-weight: 600; }
+.aviso-baixou .link { margin-left: 4px; }
+
+/* comparação: tela cheia no celular, janela larga no computador */
+.comparacao-fundo { align-items: stretch; }
+.comparacao { width: 100%; height: 100dvh; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--cartao); }
+.comparacao-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.comparacao-topo h2 { font-size: 18px; }
+.comparacao-topo .icone-botao { flex: none; padding: 0 12px; }
+.comparacao-tabela { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--linha); border-radius: 10px; }
+/* colunas iguais; abaixo da largura mínima a tabela rola para o lado */
+.comparacao table { --rotulo: 104px; --col: 132px; border-collapse: separate; border-spacing: 0; font-size: 14px; table-layout: fixed; width: max(100%, calc(var(--rotulo) + var(--n) * var(--col))); }
+.comparacao th, .comparacao td { padding: 8px 10px; border-bottom: 1px solid var(--linha); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.comparacao thead th, .comparacao thead td { position: sticky; top: 0; z-index: 1; background: var(--cartao); }
+/* a coluna dos rótulos fica parada enquanto as colunas dos imóveis rolam para o lado */
+.comparacao th[scope="row"], .comparacao thead td { position: sticky; left: 0; z-index: 1; background: var(--fundo); color: var(--suave); font-weight: 600; font-size: 13px; }
+.comparacao thead td { width: var(--rotulo); }
+.comparacao thead td { z-index: 2; }
+.comparacao thead th .foto { width: 100%; height: 84px; margin-bottom: 6px; }
+.comparacao thead th span { display: block; font-weight: 700; }
+.comparacao thead th small { display: block; font-weight: 400; color: var(--suave); }
+.comparacao td.melhor { background: var(--acento-suave); color: var(--acento); font-weight: 700; }
+.comparacao td.melhor b { color: inherit; }
+.comparacao .sem { color: var(--suave); }
+
+@media (min-width: 900px) {
+  .comparacao-fundo { align-items: center; }
+  .comparacao { width: min(1100px, 94vw); height: auto; max-height: 92dvh; border-radius: 16px; padding: 16px; }
+  .comparacao table { --rotulo: 140px; --col: 170px; }
+}
+
+/* ---------- mapa ---------- */
+.legenda { align-items: center; }
+.legenda i.ouro { background: #b37d00; box-shadow: 0 0 0 1.5px #fff; }
+.legenda button { display: inline-flex; align-items: center; font-size: 11px; color: inherit; padding: 1px 6px; margin: -1px -4px -1px 0; border-radius: 6px; }
+.legenda button[aria-pressed="false"] { opacity: 0.5; text-decoration: line-through; }
+.legenda button[aria-pressed="true"] { background: rgb(179 125 0 / 14%); font-weight: 600; }
+.cartao.realce { border-color: var(--suave); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .legenda i.ouro { background: #e6b84a; }
+}
+
+/* ---------- filtros ---------- */
+.painel-filtros .bloco-filtro {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--linha);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--suave);
+}
+.painel-filtros .bloco-filtro:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* valor digitável: parece o número grande de antes, com um traço que convida a tocar */
+.digitavel { display: inline-flex; align-items: baseline; gap: 4px; }
+.digitavel input {
+  min-width: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--fundo);
+  font-variant-numeric: tabular-nums;
+}
+.digitavel.valor-medio input, .digitavel.valor-grande input {
+  width: 6.2ch;
+  field-sizing: content; /* onde existe, o traço acompanha o número */
+  min-width: 3ch;
+  border-width: 0 0 2px;
+  border-style: dashed;
+  border-color: var(--acento);
+  border-radius: 0;
+  background: none;
+  color: var(--acento);
+  font-weight: 700;
+}
+.digitavel.valor-medio input { font-size: 20px; }
+.digitavel.valor-grande input { font-size: 26px; }
+.digitavel input:focus { outline: none; border-style: solid; }
+#area { width: 5ch; text-align: right; }
+@supports (field-sizing: content) {
+  .digitavel.valor-medio input, .digitavel.valor-grande input { width: auto; }
+}
 /* outros lugares da pessoa: distância no cartão e marcador menor no mapa */
 .cartao .linha.suave { font-size: 13px; }
 .ponto-lugar {
