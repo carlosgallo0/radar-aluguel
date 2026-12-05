@@ -321,7 +321,7 @@ textarea { min-height: 72px; resize: vertical; }
 input[type="range"] { width: 100%; accent-color: var(--acento); }
 .opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.opcoes button, .bairro {
+.opcoes button {
   min-height: 38px;
   padding: 6px 12px;
   border: 1px solid var(--linha);
@@ -332,12 +332,6 @@ input[type="range"] { width: 100%; accent-color: var(--acento); }
 
 .opcoes button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); font-weight: 600; }
 .bairros { display: flex; flex-direction: column; gap: 10px; }
-.bairro-grupo h3 { font-size: 14px; margin-bottom: 5px; }
-.bairro-lista { display: flex; flex-wrap: wrap; gap: 6px; }
-.bairro small { color: var(--suave); }
-.bairro.muito { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); }
-.bairro.muito small { color: inherit; opacity: 0.8; }
-.bairro.pode { background: var(--acento-suave); border-color: var(--acento); }
 
 /* o resumo fica numa barra própria embaixo do formulário: nada passa por trás dele */
 .preferencias { flex: 1; min-height: 0; display: flex; flex-direction: column; }
