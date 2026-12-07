@@ -12,3 +12,13 @@ Em ordem do mais simples ao mais difícil de implementar.
 7. ⏳ **Mais volume de anúncios** — em análise em outra conversa. — a coleta não fica neste repositório nem no Supabase (só o resultado chega em `alugar_dados`). Hoje: 1.207 anúncios em 44 bairros, mas o padrão das Preferências deixa a maioria dos bairros em "Fora" e o orçamento em R$ 4.500, então o radar mostra bem menos.
 
 Ideia em aberto: barra de valor mínimo e máximo.
+
+## Segunda lista (do mais simples ao mais difícil)
+
+1. ✅ **Ponto da casa atual em roxo.**
+2. ✅ **Dica com a soma dos custos e o endereço**: logo abaixo do total, menor e entre parênteses, "(aluguel 5.600 + cond. 770 + IPTU 733)". Depois vêm a comparação com parecidos e o resumo do imóvel. Por último, o endereço com o pino vermelho, ou só o bairro quando o anúncio não traz a rua.
+3. ✅ **Explicar "Quero muito" × "Pode ser"**: os dois aparecem no radar. Na ordem "Melhor para mim", "Pode ser" conta como 6 minutos a mais de caminhada. No mapa, só os bairros de "Quero muito" ficam destacados. O texto das Preferências agora explica isso.
+4. ✅ **Bairro do anúncio × posição no mapa**: em ~210 de ~1.100 anúncios com contorno, a coordenada cai fora do bairro que o anúncio declara (91 a mais de 300 m). Exemplo: Netimóveis 638591 diz Lourdes, sem rua, e a coordenada cai no Santo Antônio. A dica e a ficha agora avisam. A correção de verdade fica na coleta, por exemplo usando o bairro pelas coordenadas quando há rua e número.
+5. ✅ **Duplo clique abre o anúncio no portal**, no cartão e na bolinha do mapa.
+6. ✅ **Botão direito abre um menu** (cartão e bolinha): favoritos, quero visitar, não quero, abrir anúncio e ver detalhes.
+7. ❓ **Ordem dos bairros nas Preferências**: a pedido, falta esclarecer o que mudar (ver conversa).
