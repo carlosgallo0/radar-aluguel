@@ -551,3 +551,20 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 .bairro.arrastando { opacity: 0.3; }
 .bairro.fantasma { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 25%); cursor: grabbing; }
 body.com-arraste, body.com-arraste * { cursor: grabbing !important; }
+
+/* novo: recorte à parte das categorias, e anel no mapa */
+.so-novos {
+  margin-right: auto;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 999px;
+  background: var(--cartao);
+  font-size: 13px;
+  color: var(--novo);
+}
+
+.so-novos small { color: var(--suave); }
+.so-novos[aria-pressed="true"] { background: var(--novo-suave); border-color: var(--novo); font-weight: 600; }
+.legenda i.anel { background: transparent; border: 2px solid; width: 10px; height: 10px; vertical-align: -1px; }
+.legenda i.listras { border-radius: 2px; background: repeating-linear-gradient(-45deg, #96826b 0 1.5px, #dcd6cf 1.5px 4px); }

@@ -31,7 +31,7 @@ const ICONE = {
 
 const e = window.radar = { // window.radar: para inspecionar no console
   codigo: null, nome: "", params: null, marcas: new Map(), dados: null, vistoAnterior: null, gerado: null,
-  aba: "radar", filtro: "boas", ordem: "melhor", selecionados: new Set(), porId: new Map(), editando: false,
+  aba: "radar", filtro: "boas", soNovos: false, ordem: "melhor", selecionados: new Set(), porId: new Map(), editando: false,
   ficha: null, mapa: null, ativo: null, filtrosAbertos: false,
 };
 
@@ -158,18 +158,19 @@ function boa(im, p = e.params) {
   return !(im.tipico && im.completo && im.custo > im.tipico * (1 + ACIMA_DO_TIPICO));
 }
 
-// "Todos" também respeita os filtros: só não descarta quem está acima do preço dos parecidos
-function passa(im, p = e.params, filtro = e.filtro) {
+// "Todos" também respeita os filtros: só não descarta quem está acima do preço dos parecidos.
+// "Novo" não é uma das categorias (boas, achados, todos): é um recorte por cima de qualquer uma delas.
+function passa(im, p = e.params, filtro = e.filtro, soNovos = e.soNovos) {
   if (e.marcas.get(im.id)?.status === "descartado") return false;
+  if (soNovos && !ehNovo(im)) return false;
   if (filtro === "boas") return boa(im, p);
-  if (filtro === "novos") return ehNovo(im) && cabe(im, p);
   if (filtro === "achados") return Boolean(im.achado) && cabe(im, p);
   return cabe(im, p);
 }
 
-function contar(p = e.params, filtro = e.filtro) {
+function contar(p = e.params, filtro = e.filtro, soNovos = e.soNovos) {
   let n = 0;
-  for (const im of e.dados.imoveis) if (passa(im, p, filtro)) n++;
+  for (const im of e.dados.imoveis) if (passa(im, p, filtro, soNovos)) n++;
   return n;
 }
 
@@ -209,7 +210,7 @@ function visiveis() {
   return lista.sort((a, b) => chave(a) - chave(b));
 }
 
-function categoria(im) { return im.achado ? "achado" : ehNovo(im) ? "novo" : "normal"; }
+function categoria(im) { return im.achado ? "achado" : "normal"; }
 
 function rotuloTipo(im) {
   const t = { casa: "Casa", cobertura: "Cobertura", area_privativa: "Área privativa", outro: "Kitnet ou estúdio" };
@@ -327,7 +328,7 @@ function desenhar() {
       if (e.mapa) { e.mapa.remove(); e.mapa = null; e.dica = null; }
       app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${cabecalho()}<div class="radar">
         <div class="mapa-caixa"><div id="mapa"></div><div class="legenda">
-          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.novo}"></i>Novo</span><span><i style="background:${COR.normal}"></i>Outros</span>
+          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.normal}"></i>Outros</span><span><i class="anel" style="border-color:${COR.novo}"></i>Novo</span><span class="leg-ocupacao" hidden><i class="listras"></i>Ocupação</span>
         </div></div>
         <section class="lista" aria-label="Imóveis"></section></div></main></div>`;
       iniciarMapa();
@@ -353,10 +354,11 @@ function desenharLista() {
   document.querySelector(".lista").innerHTML = `
     <header class="topo">
       <h1>Oi, ${esc(e.nome.split(" ")[0])}</h1><p>${texto}</p>
-      <div class="segmento">${seg("boas", "Boas para você")}${seg("achados", "Achados")}${seg("novos", "Novos")}${seg("todos", "Todos")}</div>
+      <div class="segmento">${seg("boas", "Boas para você")}${seg("achados", "Achados")}${seg("todos", "Todos")}</div>
       <button class="filtros-botao" data-acao="filtros" aria-expanded="${e.filtrosAbertos}" aria-controls="painel-filtros">
         ${ICONE.ajustes}<span class="resumo"><b>Filtros</b> · ${esc(resumoFiltros())}</span><span aria-hidden="true">${e.filtrosAbertos ? "▴" : "▾"}</span></button>
       <div class="ordem"><span>${plural(lista.length, "imóvel", "imóveis")}</span>
+        <button class="so-novos" data-acao="so-novos" aria-pressed="${e.soNovos}">Só novos <small>${contar(e.params, e.filtro, true)}</small></button>
         <label>Ordem: <select data-acao="ordem" aria-label="Ordem da lista">
           ${[["melhor", "Melhor para mim"], ["perto", "Mais perto"], ["barato", "Menor custo"], ["novo", "Mais recentes"]]
             .map(([v, t]) => `<option value="${v}" ${e.ordem === v ? "selected" : ""}>${t}</option>`).join("")}
@@ -759,14 +761,27 @@ function iniciarMapa() {
     m.addSource("bairros", { type: "geojson", data: bairros });
     m.addLayer({ id: "bairros-fundo", type: "fill", source: "bairros", paint: { "fill-color": "#0f6b54", "fill-opacity": 0.07 }, filter: ["in", ["get", "nome"], ["literal", []]] });
     m.addLayer({ id: "bairros-linha", type: "line", source: "bairros", paint: { "line-color": "#0f6b54", "line-width": 1, "line-opacity": 0.45 }, filter: ["in", ["get", "nome"], ["literal", []]] });
+    // ocupações (contornos da PBH): cinza alaranjado com listras, só se o arquivo existir no repositório
+    try {
+      const r = await fetch("ocupacoes.geojson");
+      if (r.ok) {
+        const ocupacoes = await r.json();
+        m.addImage("listras", listras());
+        m.addSource("ocupacoes", { type: "geojson", data: ocupacoes });
+        m.addLayer({ id: "ocupacoes-fundo", type: "fill", source: "ocupacoes", paint: { "fill-pattern": "listras", "fill-opacity": 0.75 } });
+        m.addLayer({ id: "ocupacoes-linha", type: "line", source: "ocupacoes", paint: { "line-color": "#9a8a7a", "line-width": 0.8, "line-opacity": 0.8 } });
+        document.querySelector(".leg-ocupacao")?.removeAttribute("hidden");
+      }
+    } catch { /* sem o arquivo, o mapa segue sem as ocupações */ }
     m.addSource("pontos", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     m.addLayer({
       id: "pontos", type: "circle", source: "pontos",
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4, 15, 8],
         "circle-color": ["match", ["get", "cat"], "achado", COR.achado, "novo", COR.novo, COR.normal],
-        "circle-stroke-color": ["case", ["get", "marcado"], "#e0a800", "#ffffff"],
-        "circle-stroke-width": ["case", ["get", "marcado"], 2.5, 1.2],
+        // novo é um anel azul em volta, à parte da cor: um achado pode ser novo também
+        "circle-stroke-color": ["case", ["get", "marcado"], "#e0a800", ["get", "novo"], COR.novo, "#ffffff"],
+        "circle-stroke-width": ["case", ["get", "marcado"], 2.5, ["get", "novo"], 2.5, 1.2],
       },
     });
     const el = document.createElement("div");
@@ -815,6 +830,22 @@ function mostrarDica(ev) {
   e.dica.setLngLat([lon, lat]).addTo(e.mapa);
 }
 
+// ladrilho de 8x8 com uma listra diagonal: repetido, vira o hachurado das ocupações
+function listras() {
+  const t = 8;
+  const c = document.createElement("canvas");
+  c.width = c.height = t;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgba(160, 150, 140, 0.25)";
+  g.fillRect(0, 0, t, t);
+  g.strokeStyle = "rgba(150, 125, 100, 0.85)";
+  g.lineWidth = 1.5;
+  g.beginPath();
+  for (const d of [-t, 0, t]) { g.moveTo(d, t); g.lineTo(d + t, 0); }
+  g.stroke();
+  return g.getImageData(0, 0, t, t);
+}
+
 function clicarPontos(ev) {
   e.dica?.remove(); e.dicaId = null;
   const fs = ev.features;
@@ -838,7 +869,7 @@ function atualizarMapa() {
   const features = visiveis().filter((im) => im.lat != null).map((im) => ({
     type: "Feature",
     geometry: { type: "Point", coordinates: [im.lon, im.lat] },
-    properties: { id: im.id, cat: categoria(im), marcado: e.marcas.has(im.id) },
+    properties: { id: im.id, cat: categoria(im), novo: ehNovo(im), marcado: e.marcas.has(im.id) },
   }));
   m.getSource("pontos").setData({ type: "FeatureCollection", features });
   const dentro = Object.keys(e.dados.bairros).filter((b) => nivelDe(b) !== "fora");
@@ -868,6 +899,7 @@ document.addEventListener("click", (ev) => {
   if (!b) return;
   const { acao, id } = b.dataset;
   if (acao === "aba") irPara(b.dataset.aba);
+  if (acao === "so-novos") { e.soNovos = !e.soNovos; desenhar(); document.querySelector(".lista").scrollTop = 0; }
   if (acao === "filtro") { e.filtro = b.dataset.filtro; desenhar(); document.querySelector(".lista").scrollTop = 0; }
   if (acao === "filtros") {
     e.filtrosAbertos = !e.filtrosAbertos;
