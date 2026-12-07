@@ -437,7 +437,7 @@ function desenhar() {
       if (e.mapa) { e.mapa.remove(); e.mapa = null; e.dica = null; }
       app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${cabecalho()}<div class="radar">
         <div class="mapa-caixa"><div id="mapa"></div><div class="legenda">
-          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.normal}"></i>Outros</span><span><i class="anel" style="border-color:${COR.novo}"></i>Novo</span><span class="leg-ocupacao" hidden><i class="listras"></i>Ocupação</span>
+          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.normal}"></i>Outros</span><span><i class="anel" style="border-color:${COR.novo}"></i>Novo</span><span class="leg-ocupacao" hidden><i class="listras"></i>Vila ou ocupação</span>
           <button data-acao="destaque-lista" aria-pressed="${destaqueLista}" title="Mostrar a Minha lista no mapa, mesmo fora dos filtros"><i class="ouro"></i>Minha lista</button>
         </div></div>
         <section class="lista" aria-label="Imóveis"></section></div></main></div>`;
@@ -1233,7 +1233,7 @@ function iniciarMapa() {
     m.addSource("bairros", { type: "geojson", data: bairros });
     m.addLayer({ id: "bairros-fundo", type: "fill", source: "bairros", paint: { "fill-color": "#0f6b54", "fill-opacity": 0.07 }, filter: ["in", ["get", "nome"], ["literal", []]] });
     m.addLayer({ id: "bairros-linha", type: "line", source: "bairros", paint: { "line-color": "#0f6b54", "line-width": 1, "line-opacity": 0.45 }, filter: ["in", ["get", "nome"], ["literal", []]] });
-    // ocupações (contornos da PBH): cinza alaranjado com listras, só se o arquivo existir no repositório
+    // vilas, favelas e ocupações (contornos da PBH/Urbel): cinza alaranjado com listras, só se o arquivo existir no repositório
     try {
       const r = await fetch("ocupacoes.geojson");
       if (r.ok) {

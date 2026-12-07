@@ -7,4 +7,4 @@ código do link pessoal. A chave em `app.js` é a chave pública do projeto; as 
 
 `bairros.geojson`: contornos dos bairros (PBH, dados abertos).
 
-`ocupacoes.geojson` (opcional): contornos das ocupações (PBH). Se existir, o mapa mostra as áreas em cinza listrado.
+`ocupacoes.geojson`: contornos de vilas e favelas, conjuntos habitacionais e ocupações e loteamentos irregulares (dados abertos da PBH/Urbel: "Vila e Favela" de 24/10/2024 e "Ocupação Loteamento Irregular" de 02/02/2026), convertidos de SIRGAS 2000 / UTM 23S para lon/lat. O mapa mostra essas áreas em cinza listrado; sem o arquivo, a camada some sozinha.

@@ -229,7 +229,9 @@ h1, h2, h3, p { margin: 0; }
   left: 8px;
   top: 8px;
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap; /* no celular quebra a linha em vez de passar por baixo do zoom */
+  max-width: calc(100% - 64px);
+  gap: 2px 8px;
   padding: 3px 8px;
   border-radius: 8px;
   background: rgb(255 255 255 / 88%);
