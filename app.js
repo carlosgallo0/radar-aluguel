@@ -36,7 +36,7 @@ const ICONE = {
 
 const e = window.radar = { // window.radar: para inspecionar no console
   codigo: null, nome: "", params: null, marcas: new Map(), dados: null, vistoAnterior: null, gerado: null,
-  aba: "radar", filtro: "boas", ordem: "melhor", selecionados: new Set(), porId: new Map(), editando: false,
+  aba: "radar", filtro: "boas", soNovos: false, ordem: "melhor", selecionados: new Set(), porId: new Map(), editando: false,
   ficha: null, mapa: null, ativo: null, filtrosAbertos: false,
 };
 
@@ -234,18 +234,19 @@ function calcularParecidos(imoveis) {
   }
 }
 
-// "Todos" também respeita os filtros: só não descarta quem está acima do preço dos parecidos
-function passa(im, p = e.params, filtro = e.filtro) {
+// "Todos" também respeita os filtros: só não descarta quem está acima do preço dos parecidos.
+// "Novo" não é uma das categorias (boas, achados, todos): é um recorte por cima de qualquer uma delas.
+function passa(im, p = e.params, filtro = e.filtro, soNovos = e.soNovos) {
   if (e.marcas.get(im.id)?.status === "descartado") return false;
+  if (soNovos && !ehNovo(im)) return false;
   if (filtro === "boas") return boa(im, p);
-  if (filtro === "novos") return ehNovo(im) && cabe(im, p);
   if (filtro === "achados") return Boolean(im.achado) && cabe(im, p);
   return cabe(im, p);
 }
 
-function contar(p = e.params, filtro = e.filtro) {
+function contar(p = e.params, filtro = e.filtro, soNovos = e.soNovos) {
   let n = 0;
-  for (const im of e.dados.imoveis) if (passa(im, p, filtro)) n++;
+  for (const im of e.dados.imoveis) if (passa(im, p, filtro, soNovos)) n++;
   return n;
 }
 
@@ -286,7 +287,7 @@ function visiveis() {
   return lista.sort((a, b) => chave(a) - chave(b));
 }
 
-function categoria(im) { return im.achado ? "achado" : ehNovo(im) ? "novo" : "normal"; }
+function categoria(im) { return im.achado ? "achado" : "normal"; }
 
 function rotuloTipo(im) {
   const t = { casa: "Casa", cobertura: "Cobertura", area_privativa: "Área privativa", outro: "Kitnet ou estúdio" };
@@ -394,15 +395,19 @@ function abas() {
   </nav>`;
 }
 
+function cabecalho() {
+  return `<header class="cabecalho"><img src="icone.svg" alt="" width="22" height="22"><span>Radar de Aluguel</span></header>`;
+}
+
 function desenhar() {
   const app = document.getElementById("app");
   if (e.aba === "radar") {
     const estavaEm = document.querySelector(".lista")?.scrollTop ?? 0;
     if (!document.querySelector(".radar")) {
-      if (e.mapa) { e.mapa.remove(); e.mapa = null; }
-      app.innerHTML = `<div class="tela">${abas()}<main class="conteudo"><div class="radar">
+      if (e.mapa) { e.mapa.remove(); e.mapa = null; e.dica = null; }
+      app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${cabecalho()}<div class="radar">
         <div class="mapa-caixa"><div id="mapa"></div><div class="legenda">
-          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.novo}"></i>Novo</span><span><i style="background:${COR.normal}"></i>Outros</span>
+          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.normal}"></i>Outros</span><span><i class="anel" style="border-color:${COR.novo}"></i>Novo</span><span class="leg-ocupacao" hidden><i class="listras"></i>Ocupação</span>
           <button data-acao="destaque-lista" aria-pressed="${destaqueLista}" title="Mostrar a Minha lista no mapa, mesmo fora dos filtros"><i class="ouro"></i>Minha lista</button>
         </div></div>
         <section class="lista" aria-label="Imóveis"></section></div></main></div>`;
@@ -414,9 +419,9 @@ function desenhar() {
     atualizarMapa();
     return;
   }
-  if (e.mapa) { e.mapa.remove(); e.mapa = null; }
+  if (e.mapa) { e.mapa.remove(); e.mapa = null; e.dica = null; }
   const corpo = e.aba === "lista" ? telaLista() : telaPreferencias();
-  app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${corpo}</main></div>`;
+  app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${cabecalho()}${corpo}</main></div>`;
   if (e.aba === "ajustes") atualizarResumoVivo();
 }
 
@@ -429,10 +434,11 @@ function desenharLista() {
   document.querySelector(".lista").innerHTML = `
     <header class="topo">
       <h1>Oi, ${esc(e.nome.split(" ")[0])}</h1><p>${texto}</p>
-      <div class="segmento">${seg("boas", "Boas para você")}${seg("achados", "Achados")}${seg("novos", "Novos")}${seg("todos", "Todos")}</div>
+      <div class="segmento">${seg("boas", "Boas para você")}${seg("achados", "Achados")}${seg("todos", "Todos")}</div>
       <button class="filtros-botao" data-acao="filtros" aria-expanded="${e.filtrosAbertos}" aria-controls="painel-filtros">
         ${ICONE.ajustes}<span class="resumo"><b>Filtros</b> · ${esc(resumoFiltros())}</span><span aria-hidden="true">${e.filtrosAbertos ? "▴" : "▾"}</span></button>
       <div class="ordem"><span>${plural(lista.length, "imóvel", "imóveis")}</span>
+        <button class="so-novos" data-acao="so-novos" aria-pressed="${e.soNovos}">Só novos <small>${contar(e.params, e.filtro, true)}</small></button>
         <label>Ordem: <select data-acao="ordem" aria-label="Ordem da lista">
           ${[["melhor", "Melhor para mim"], ["perto", "Mais perto"], ["barato", "Menor custo"], ["novo", "Mais recentes"]]
             .map(([v, t]) => `<option value="${v}" ${e.ordem === v ? "selected" : ""}>${t}</option>`).join("")}
@@ -1141,6 +1147,18 @@ function iniciarMapa() {
     m.addSource("bairros", { type: "geojson", data: bairros });
     m.addLayer({ id: "bairros-fundo", type: "fill", source: "bairros", paint: { "fill-color": "#0f6b54", "fill-opacity": 0.07 }, filter: ["in", ["get", "nome"], ["literal", []]] });
     m.addLayer({ id: "bairros-linha", type: "line", source: "bairros", paint: { "line-color": "#0f6b54", "line-width": 1, "line-opacity": 0.45 }, filter: ["in", ["get", "nome"], ["literal", []]] });
+    // ocupações (contornos da PBH): cinza alaranjado com listras, só se o arquivo existir no repositório
+    try {
+      const r = await fetch("ocupacoes.geojson");
+      if (r.ok) {
+        const ocupacoes = await r.json();
+        m.addImage("listras", listras());
+        m.addSource("ocupacoes", { type: "geojson", data: ocupacoes });
+        m.addLayer({ id: "ocupacoes-fundo", type: "fill", source: "ocupacoes", paint: { "fill-pattern": "listras", "fill-opacity": 0.75 } });
+        m.addLayer({ id: "ocupacoes-linha", type: "line", source: "ocupacoes", paint: { "line-color": "#9a8a7a", "line-width": 0.8, "line-opacity": 0.8 } });
+        document.querySelector(".leg-ocupacao")?.removeAttribute("hidden");
+      }
+    } catch { /* sem o arquivo, o mapa segue sem as ocupações */ }
     m.addSource("pontos", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "id" });
     adicionarCamadasPontos(m);
     const el = document.createElement("div");
@@ -1153,18 +1171,62 @@ function iniciarMapa() {
       d.textContent = f.properties.nome;
       return { nome: f.properties.nome, d, marcador: new maplibregl.Marker({ element: d }).setLngLat([f.properties.lon, f.properties.lat]) };
     });
+    const comMouse = matchMedia("(hover: hover)").matches; // a dica só existe com mouse: no toque, o clique já abre a ficha
     m.on("mousemove", (ev) => {
-      const id = idsMaisPerto(ev)[0] ?? null;
-      m.getCanvas().style.cursor = id ? "pointer" : "";
-      realcar(id);
+      const ids = idsMaisPerto(ev);
+      m.getCanvas().style.cursor = ids.length ? "pointer" : "";
+      realcar(ids[0] ?? null);
+      if (comMouse) { if (ids.length) mostrarDica(ids); else { e.dica?.remove(); e.dicaId = null; } }
     });
-    m.on("mouseout", () => realcar(null));
+    m.on("mouseout", () => { realcar(null); e.dica?.remove(); e.dicaId = null; });
     m.on("click", "pontos-alvo", (ev) => clicarPontos(ev));
     atualizarMapa();
   });
 }
 
+function comparacao(im) {
+  if (!im.tipico || im.abaixo == null) return "";
+  if (Math.abs(im.abaixo) < 50) return '<span class="dica-comp">No preço de parecidos</span>';
+  return im.abaixo > 0 ? `<span class="dica-comp bom">${brl(im.abaixo)} abaixo de parecidos</span>`
+    : `<span class="dica-comp caro">${brl(-im.abaixo)} acima de parecidos</span>`;
+}
+
+function mostrarDica(ids) {
+  const im = imovelDe(ids[0]);
+  if (!im) return;
+  if (e.dicaId !== ids[0]) {
+    e.dicaId = ids[0];
+    const url = im.fotos?.[0] ?? im.foto;
+    const html = `<div class="dica">
+      ${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : ""}
+      <div class="dica-texto"><b>${brl(im.custo)}<small> /mês${im.completo ? "" : " ou mais"}</small></b>
+        ${comparacao(im)}
+        <span>${esc(resumoFisico(im))}</span><span>${esc(im.bairro ?? "")}</span>
+        ${ids.length > 1 ? `<span class="dica-mais">+${plural(ids.length - 1, "outro", "outros")} no mesmo lugar</span>` : ""}</div></div>`;
+    e.dica ??= new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "240px", className: "popup-dica" });
+    e.dica.setHTML(html);
+  }
+  e.dica.setLngLat([im.lon, im.lat]).addTo(e.mapa);
+}
+
+// ladrilho de 8x8 com uma listra diagonal: repetido, vira o hachurado das ocupações
+function listras() {
+  const t = 8;
+  const c = document.createElement("canvas");
+  c.width = c.height = t;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgba(160, 150, 140, 0.25)";
+  g.fillRect(0, 0, t, t);
+  g.strokeStyle = "rgba(150, 125, 100, 0.85)";
+  g.lineWidth = 1.5;
+  g.beginPath();
+  for (const d of [-t, 0, t]) { g.moveTo(d, t); g.lineTo(d + t, 0); }
+  g.stroke();
+  return g.getImageData(0, 0, t, t);
+}
+
 function clicarPontos(ev) {
+  e.dica?.remove(); e.dicaId = null;
   const ids = idsMaisPerto(ev);
   if (!ids.length) return;
   if (ids.length === 1) { abrirFicha(ids[0]); return; }
@@ -1192,7 +1254,7 @@ function atualizarMapa() {
     pontos.set(im.id, {
       type: "Feature",
       geometry: { type: "Point", coordinates: [im.lon, im.lat] },
-      properties: { id: im.id, cat: categoria(im), preco: precoCurto(im.custo), ...destaque,
+      properties: { id: im.id, cat: categoria(im), novo: ehNovo(im), preco: precoCurto(im.custo), ...destaque,
         ordem: destaque.lista ? 3 : { achado: 2, novo: 1, normal: 0 }[categoria(im)] },
     });
   };
@@ -1257,8 +1319,9 @@ function adicionarCamadasPontos(m) {
       "circle-color": ["case", ["get", "saiu"], c.saiu, lista, c.ouro,
         ["match", ["get", "cat"], "achado", COR.achado, "novo", COR.novo, COR.normal]],
       "circle-opacity": ["case", ["get", "fora"], 0.55, 1],
-      "circle-stroke-color": c.borda,
-      "circle-stroke-width": ["case", lista, 2, 1.2],
+      // novo é um anel azul em volta, à parte da cor: um achado pode ser novo também
+      "circle-stroke-color": ["case", lista, c.borda, ["get", "novo"], COR.novo, c.borda],
+      "circle-stroke-width": ["case", lista, 2, ["get", "novo"], 2.5, 1.2],
       "circle-stroke-opacity": ["case", ["get", "fora"], 0.55, 1],
     },
   });
@@ -1351,6 +1414,7 @@ document.addEventListener("click", (ev) => {
   if (!b) return;
   const { acao, id } = b.dataset;
   if (acao === "aba") irPara(b.dataset.aba);
+  if (acao === "so-novos") { e.soNovos = !e.soNovos; desenhar(); document.querySelector(".lista").scrollTop = 0; }
   if (acao === "filtro") { e.filtro = b.dataset.filtro; desenhar(); document.querySelector(".lista").scrollTop = 0; }
   if (acao === "filtros") {
     e.filtrosAbertos = !e.filtrosAbertos;
@@ -1467,6 +1531,100 @@ document.addEventListener("change", (ev) => {
     document.querySelector(".minha-lista").scrollTop = y;
   }
 });
+
+// ---------- arrastar bairros entre as caixas ----------
+// mouse: arrasta ao mover; toque: segura um instante e arrasta (assim a rolagem normal continua funcionando)
+const arraste = { botao: null, fantasma: null, ativo: false, timer: null, x: 0, y: 0, alvo: null, pulaClique: false };
+
+function caixaEm(x, y) {
+  arraste.fantasma && (arraste.fantasma.style.display = "none");
+  const el = document.elementFromPoint(x, y)?.closest(".bairro-grupo");
+  arraste.fantasma && (arraste.fantasma.style.display = "");
+  return el;
+}
+
+function comecarArraste() {
+  const b = arraste.botao;
+  arraste.ativo = true;
+  const r = b.getBoundingClientRect();
+  const f = b.cloneNode(true);
+  f.classList.add("fantasma");
+  f.style.width = r.width + "px";
+  document.body.append(f);
+  arraste.fantasma = f;
+  arraste.dx = arraste.x - r.left;
+  arraste.dy = arraste.y - r.top;
+  b.classList.add("arrastando");
+  document.body.classList.add("com-arraste");
+  navigator.vibrate?.(15);
+  moverArraste(arraste.x, arraste.y);
+}
+
+function moverArraste(x, y) {
+  arraste.fantasma.style.transform = `translate(${x - arraste.dx}px, ${y - arraste.dy}px)`;
+  const caixa = caixaEm(x, y);
+  if (caixa !== arraste.alvo) {
+    arraste.alvo?.classList.remove("sobre");
+    caixa?.classList.add("sobre");
+    arraste.alvo = caixa;
+  }
+  const form = document.querySelector(".formulario");
+  if (form) {
+    const r = form.getBoundingClientRect();
+    if (y < r.top + 50) form.scrollTop -= 14;
+    else if (y > r.bottom - 50) form.scrollTop += 14;
+  }
+}
+
+function terminarArraste(soltou) {
+  clearTimeout(arraste.timer);
+  const { botao, ativo, alvo, fantasma } = arraste;
+  fantasma?.remove();
+  alvo?.classList.remove("sobre");
+  botao?.classList.remove("arrastando");
+  document.body.classList.remove("com-arraste");
+  Object.assign(arraste, { botao: null, fantasma: null, ativo: false, alvo: null });
+  if (!ativo) return;
+  arraste.pulaClique = true; // o clique que vem depois de soltar não pode mudar o bairro de novo
+  if (!soltou || !alvo) return;
+  const bairro = botao.dataset.bairro;
+  const nivel = alvo.dataset.nivel;
+  if (nivelDe(bairro) === nivel) return;
+  e.params.niveis = { ...e.params.niveis, [bairro]: nivel };
+  manterRolagem();
+}
+
+document.addEventListener("pointerdown", (ev) => {
+  const b = ev.target.closest(".bairro[data-bairro]");
+  arraste.pulaClique = false;
+  if (!b || ev.button > 0) return;
+  Object.assign(arraste, { botao: b, x: ev.clientX, y: ev.clientY, inicioX: ev.clientX, inicioY: ev.clientY, toque: ev.pointerType !== "mouse" });
+  if (arraste.toque) arraste.timer = setTimeout(() => { if (arraste.botao) comecarArraste(); }, 280);
+});
+
+document.addEventListener("pointermove", (ev) => {
+  if (!arraste.botao) return;
+  arraste.x = ev.clientX; arraste.y = ev.clientY;
+  if (arraste.ativo) { moverArraste(ev.clientX, ev.clientY); return; }
+  const andou = Math.hypot(ev.clientX - arraste.inicioX, ev.clientY - arraste.inicioY);
+  if (arraste.toque) { if (andou > 8) terminarArraste(false); } // rolou a tela antes da hora: não é arraste
+  else if (andou > 5) comecarArraste();
+});
+
+document.addEventListener("pointerup", () => terminarArraste(true));
+document.addEventListener("pointercancel", () => { if (!arraste.ativo) terminarArraste(false); });
+// com o arraste em curso, o dedo não rola a página
+document.addEventListener("touchmove", (ev) => {
+  if (!arraste.ativo) return;
+  ev.preventDefault();
+  const t = ev.touches[0];
+  moverArraste(t.clientX, t.clientY);
+}, { passive: false });
+document.addEventListener("touchend", () => { if (arraste.ativo) terminarArraste(true); });
+document.addEventListener("contextmenu", (ev) => { if (arraste.botao) ev.preventDefault(); });
+document.addEventListener("click", (ev) => {
+  if (arraste.pulaClique) { ev.stopPropagation(); ev.preventDefault(); arraste.pulaClique = false; }
+}, true);
 
 addEventListener("popstate", () => { if (e.ficha) fecharFicha(); });
 addEventListener("online", esvaziarFila);

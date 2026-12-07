@@ -615,3 +615,74 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
   box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
 }
 .opcoes button svg { width: 14px; height: 14px; vertical-align: -2px; margin-left: 2px; }
+
+/* ---------- cabeçalho ---------- */
+.cabecalho {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  background: var(--cartao);
+  border-bottom: 1px solid var(--linha);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--acento);
+}
+
+/* ---------- dica ao passar o mouse na bolinha ---------- */
+.popup-dica { pointer-events: none; }
+.popup-dica .maplibregl-popup-content { padding: 0; overflow: hidden; box-shadow: 0 4px 18px rgb(0 0 0 / 22%); }
+.dica img { display: block; width: 240px; height: 130px; object-fit: cover; background: #e3e1d8; }
+.dica-texto { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; font-size: 12px; color: #5f6a63; }
+.dica-texto b { font-size: 16px; color: #1d231f; }
+.dica-texto b small { font-size: 12px; font-weight: 400; color: #5f6a63; }
+.dica-comp { font-weight: 600; color: #5f6a63; }
+.dica-comp.bom { color: #0f6b54; }
+.dica-comp.caro { color: #a83232; }
+.dica-mais { margin-top: 2px; font-style: italic; }
+
+/* ---------- caixas de bairros (arrastar) ---------- */
+.bairro-grupo {
+  padding: 10px;
+  border: 2px dashed var(--linha);
+  border-radius: 12px;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.bairro-grupo.muito { border-color: color-mix(in srgb, var(--acento) 55%, transparent); }
+.bairro-grupo.pode { border-color: color-mix(in srgb, var(--acento) 25%, var(--linha)); }
+.bairro-grupo.sobre { border-color: var(--acento); border-style: solid; background: var(--acento-suave); }
+.bairro-grupo .bairro-lista { min-height: 38px; }
+.caixa-vazia { font-size: 13px; color: var(--suave); align-self: center; }
+.bairro { display: inline-flex; align-items: center; gap: 6px; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+.pegador {
+  width: 6px;
+  height: 12px;
+  flex: none;
+  opacity: 0.45;
+  background-image: radial-gradient(currentColor 1.2px, transparent 1.3px);
+  background-size: 3px 4px;
+}
+
+.bairro.arrastando { opacity: 0.3; }
+.bairro.fantasma { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 25%); cursor: grabbing; }
+body.com-arraste, body.com-arraste * { cursor: grabbing !important; }
+
+/* novo: recorte à parte das categorias, e anel no mapa */
+.so-novos {
+  margin-right: auto;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 999px;
+  background: var(--cartao);
+  font-size: 13px;
+  color: var(--novo);
+}
+
+.so-novos small { color: var(--suave); }
+.so-novos[aria-pressed="true"] { background: var(--novo-suave); border-color: var(--novo); font-weight: 600; }
+.legenda i.anel { background: transparent; border: 2px solid; width: 10px; height: 10px; vertical-align: -1px; }
+.legenda i.listras { border-radius: 2px; background: repeating-linear-gradient(-45deg, #96826b 0 1.5px, #dcd6cf 1.5px 4px); }
