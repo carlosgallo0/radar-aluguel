@@ -642,34 +642,6 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 .dica-comp.caro { color: #a83232; }
 .dica-mais { margin-top: 2px; font-style: italic; }
 
-/* ---------- caixas de bairros (arrastar) ---------- */
-.bairro-grupo {
-  padding: 10px;
-  border: 2px dashed var(--linha);
-  border-radius: 12px;
-  transition: border-color 0.12s, background 0.12s;
-}
-
-.bairro-grupo.muito { border-color: color-mix(in srgb, var(--acento) 55%, transparent); }
-.bairro-grupo.pode { border-color: color-mix(in srgb, var(--acento) 25%, var(--linha)); }
-.bairro-grupo.sobre { border-color: var(--acento); border-style: solid; background: var(--acento-suave); }
-.bairro-grupo .bairro-lista { min-height: 38px; }
-.caixa-vazia { font-size: 13px; color: var(--suave); align-self: center; }
-.bairro { display: inline-flex; align-items: center; gap: 6px; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-
-.pegador {
-  width: 6px;
-  height: 12px;
-  flex: none;
-  opacity: 0.45;
-  background-image: radial-gradient(currentColor 1.2px, transparent 1.3px);
-  background-size: 3px 4px;
-}
-
-.bairro.arrastando { opacity: 0.3; }
-.bairro.fantasma { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 25%); cursor: grabbing; }
-body.com-arraste, body.com-arraste * { cursor: grabbing !important; }
-
 /* novo: recorte à parte das categorias, e anel no mapa */
 .so-novos {
   margin-right: auto;
@@ -686,3 +658,33 @@ body.com-arraste, body.com-arraste * { cursor: grabbing !important; }
 .so-novos[aria-pressed="true"] { background: var(--novo-suave); border-color: var(--novo); font-weight: 600; }
 .legenda i.anel { background: transparent; border: 2px solid; width: 10px; height: 10px; vertical-align: -1px; }
 .legenda i.listras { border-radius: 2px; background: repeating-linear-gradient(-45deg, #96826b 0 1.5px, #dcd6cf 1.5px 4px); }
+
+/* ponto principal (casa atual) em roxo */
+.ponto-casa { background: #6b4fbb; }
+
+/* dica: soma dos custos e endereço */
+.dica-soma { font-size: 11px; color: #7a847d; margin-top: -2px; }
+.dica-end { display: flex; align-items: center; gap: 4px; color: #1d231f; }
+.dica-end svg { width: 13px; height: 13px; flex: none; color: #d03a2a; }
+.dica-alerta { color: #a85a00; font-size: 11px; }
+.aviso-bairro { color: var(--achado); }
+
+/* menu do botão direito */
+.menu-contexto {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--cartao);
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+}
+
+.menu-contexto button { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 14px; text-align: left; }
+.menu-contexto button:hover, .menu-contexto button:focus-visible { background: var(--acento-suave); outline: none; }
+.menu-contexto button svg { width: 16px; height: 16px; color: var(--suave); }
+.menu-contexto button[aria-checked="true"] svg { color: var(--ouro); }
+.menu-contexto hr { border: 0; border-top: 1px solid var(--linha); margin: 4px 2px; }

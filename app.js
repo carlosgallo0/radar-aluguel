@@ -287,6 +287,36 @@ function visiveis() {
   return lista.sort((a, b) => chave(a) - chave(b));
 }
 
+// ---------- bairro pelas coordenadas ----------
+// o portal diz um bairro e a coordenada às vezes cai em outro (local aproximado ou nome comercial do bairro)
+function dentroDoAnel(x, y, anel) {
+  let dentro = false;
+  for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) {
+    const [x1, y1] = anel[i];
+    const [x2, y2] = anel[j];
+    if ((y1 > y) !== (y2 > y) && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) dentro = !dentro;
+  }
+  return dentro;
+}
+
+function bairroNoMapa(im) {
+  if (im.lat == null || !e.bairrosGeo) return null;
+  e.cacheBairro ??= new Map();
+  if (!e.cacheBairro.has(im.id)) {
+    const f = e.bairrosGeo.features.find((b) => b.geometry.coordinates.some((pol) => dentroDoAnel(im.lon, im.lat, pol[0])));
+    e.cacheBairro.set(im.id, f?.properties.nome ?? null);
+  }
+  return e.cacheBairro.get(im.id);
+}
+
+// só avisa quando o bairro do anúncio tem contorno e o ponto cai em outro bairro conhecido
+function bairroDiverge(im) {
+  const noMapa = bairroNoMapa(im);
+  if (!noMapa || noMapa === im.bairro) return null;
+  if (!e.bairrosGeo.features.some((f) => f.properties.nome === im.bairro)) return null;
+  return noMapa;
+}
+
 function categoria(im) { return im.achado ? "achado" : "normal"; }
 
 function rotuloTipo(im) {
@@ -333,7 +363,7 @@ function foto(im) {
 
 function cartao(im) {
   const m = e.marcas.get(im.id);
-  return `<article class="cartao${e.ativo === im.id ? " ativo" : ""}" id="c-${esc(im.id)}">
+  return `<article class="cartao${e.ativo === im.id ? " ativo" : ""}" id="c-${esc(im.id)}" data-imovel="${esc(im.id)}">
     <button data-acao="abrir" data-id="${esc(im.id)}" aria-label="Abrir ${esc(endereco(im))}">${foto(im)}</button>
     <button class="corpo" data-acao="abrir" data-id="${esc(im.id)}" style="text-align:left">
       <span class="preco">${brl(im.custo)}<small> /mês${im.completo ? "" : " ou mais"}</small></span>
@@ -620,7 +650,7 @@ function cartaoLista(m) {
     atual?.baixou_de && atual.baixou_em ? `Preço baixou em ${dataCurta(atual.baixou_em)}` : "",
     m.visita_em ? `Visita: ${esc(new Date(m.visita_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}` : "",
   ].filter(Boolean).join(" · ");
-  return `<article class="cartao">
+  return `<article class="cartao" data-imovel="${esc(m.imovel)}">
     <label class="marcar"><input type="checkbox" data-acao="selecionar" data-id="${esc(m.imovel)}" ${e.selecionados.has(m.imovel) ? "checked" : ""}>
       Selecionar</label>
     <button data-acao="abrir" data-id="${esc(m.imovel)}" aria-label="Abrir ${esc(endereco(im))}">${foto(im)}</button>
@@ -786,6 +816,7 @@ function tirarFicha() {
 }
 
 function irPara(aba) {
+  if (aba === "ajustes") ordenarBairros();
   tirarFicha();
   e.aba = aba;
   desenhar();
@@ -843,6 +874,7 @@ function htmlFicha(id) {
       <h2>${esc(rotuloTipo(im))}${im.rua ? ` na ${esc(im.rua)}` : ""}</h2>
       <p class="nota-pe">${esc(comoChegar(im))}</p>
       ${outrosLugares(im) ? `<p class="nota-pe">${esc(outrosLugares(im))}</p>` : ""}
+      ${bairroDiverge(im) ? `<p class="nota-pe aviso-bairro">O anúncio diz ${esc(im.bairro)}, mas a localização informada cai no ${esc(bairroDiverge(im))}. ${im.rua ? "Confira o endereço" : "O endereço exato não foi informado"}.</p>` : ""}
       ${noAr ? "" : '<p class="saiu">Este anúncio saiu do ar. Os valores são os da última vez que ele apareceu.</p>'}
       <div class="selos">${noAr ? selos(im) : ""}</div>
       <section class="bloco"><h3>Quanto sai por mês</h3>
@@ -886,6 +918,51 @@ function custosTexto(im) {
 }
 
 function linkPrincipal(im) { return im.links?.[0]?.[1] ?? ""; }
+
+function abrirAnuncio(id) {
+  const url = linkPrincipal(imovelDe(id) ?? {});
+  if (url) window.open(url, "_blank", "noopener,noreferrer");
+  else avisar("Este imóvel não tem link do anúncio.");
+}
+
+// botão direito num imóvel (cartão ou bolinha): guardar na lista sem abrir a ficha
+function abrirMenu(id, x, y) {
+  fecharMenu();
+  const m = e.marcas.get(id);
+  const item = (acao, texto, status) => `<button role="menuitem" data-menu="${acao}" ${status ? `data-status="${status}" aria-checked="${m?.status === status}"` : ""}>${texto}</button>`;
+  const menu = document.createElement("div");
+  menu.className = "menu-contexto";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = `${item("marcar", `${ICONE.estrela}${m?.status === "favorito" ? "Tirar dos favoritos" : "Salvar nos favoritos"}`, "favorito")}
+    ${item("marcar", `${ICONE.pino}${m?.status === "visitar" ? "Tirar de Quero visitar" : "Quero visitar"}`, "visitar")}
+    ${item("marcar", `${ICONE.fechar}${m?.status === "descartado" ? "Voltar para o radar" : "Não quero"}`, "descartado")}
+    <hr>${item("anuncio", "Abrir o anúncio")}${item("ficha", "Ver detalhes")}`;
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(y, innerHeight - r.height - 8) + "px";
+  menu.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-menu]");
+    if (!b) return;
+    fecharMenu();
+    if (b.dataset.menu === "anuncio") abrirAnuncio(id);
+    if (b.dataset.menu === "ficha") abrirFicha(id);
+    if (b.dataset.menu === "marcar") {
+      const era = alternar(id, b.dataset.status);
+      if (e.ficha === id) document.getElementById("sobre").innerHTML = htmlFicha(id);
+      desenhar();
+      const agora = e.marcas.get(id)?.status;
+      avisar(agora ? `Guardei em ${STATUS[agora]}.` : "Tirei da lista.", () => { mudarMarca(id, { status: era?.status ?? null }); desenhar(); });
+    }
+  });
+  e.menu = menu;
+  menu.querySelector("button")?.focus();
+}
+
+function fecharMenu() { e.menu?.remove(); e.menu = null; }
+addEventListener("pointerdown", (ev) => { if (e.menu && !e.menu.contains(ev.target)) fecharMenu(); }, true);
+addEventListener("keydown", (ev) => { if (ev.key === "Escape") fecharMenu(); });
+addEventListener("blur", fecharMenu);
 
 function mensagemCorretor(lista) {
   const blocos = lista.map((im, i) => [`${i + 1}. ${endereco(im)}`, `   ${custosTexto(im)}`, `   ${resumoFisico(im)}`, `   ${linkPrincipal(im)}`].filter((l) => l.trim()).join("\n"));
@@ -977,7 +1054,7 @@ function telaPreferencias() {
       <div class="opcoes">${lugares().map((l, i) => `<button data-acao="tirar-lugar" data-i="${i}" aria-label="Tirar ${esc(l.nome)}">${esc(l.nome)} ${ICONE.fechar}</button>`).join("")}
         ${lugares().length < MAX_LUGARES ? '<button data-acao="novo-lugar">Adicionar lugar</button>' : ""}</div></div>
     <div class="campo"><span class="rotulo">Quais bairros?</span>
-      <span class="ajuda">"Quero muito" aparece primeiro, "Pode ser" depois, "Fora" não aparece. O número mostra quantos imóveis o bairro tem hoje.</span>
+      <span class="ajuda">"Quero muito" e "Pode ser" aparecem no radar; "Fora" não aparece. Na ordem "Melhor para mim", um imóvel de "Pode ser" conta como se estivesse 6 minutos mais longe a pé, então os de "Quero muito" tendem a vir antes. No mapa, só os bairros de "Quero muito" ficam destacados. O número mostra quantos imóveis o bairro tem hoje.</span>
       ${htmlBairros()}</div>
   </div></section>
   <div class="resumo-vivo" id="resumo-vivo"></div></div>`;
@@ -1047,9 +1124,17 @@ function resumoNiveis() {
   return `${conta.muito} em Quero muito · ${conta.pode} em Pode ser · ${conta.fora} fora`;
 }
 
-// lista única em ordem alfabética: mudar o nível não tira a linha do lugar
+// Quero muito, depois Pode ser, depois Fora (alfabética dentro de cada um). A ordem é tirada ao abrir a tela:
+// mudar o nível não tira a linha do lugar, ela só muda de posição da próxima vez (ou ao recarregar)
+function ordenarBairros() {
+  const peso = { muito: 0, pode: 1, fora: 2 };
+  e.ordemBairros = Object.keys(e.dados.bairros)
+    .sort((a, b) => peso[nivelDe(a)] - peso[nivelDe(b)] || a.localeCompare(b, "pt-BR"));
+}
+
 function htmlBairros() {
-  const bairros = Object.keys(e.dados.bairros).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  if (!e.ordemBairros) ordenarBairros();
+  const bairros = e.ordemBairros;
   return `<div class="bairros-topo"><span class="nota-pe">${resumoNiveis()}</span>
       ${window.maplibregl ? '<button class="botao" data-acao="mapa-bairros">Escolher no mapa</button>' : ""}</div>
     <div class="bairros">${bairros.map((b) => `<div class="bairro-linha ${nivelDe(b)}">
@@ -1144,6 +1229,7 @@ function iniciarMapa() {
   m.on("load", async () => {
     let bairros = { type: "FeatureCollection", features: [] };
     try { bairros = await (await fetch("bairros.geojson")).json(); } catch { /* sem contornos o mapa segue funcionando */ }
+    e.bairrosGeo = bairros;
     m.addSource("bairros", { type: "geojson", data: bairros });
     m.addLayer({ id: "bairros-fundo", type: "fill", source: "bairros", paint: { "fill-color": "#0f6b54", "fill-opacity": 0.07 }, filter: ["in", ["get", "nome"], ["literal", []]] });
     m.addLayer({ id: "bairros-linha", type: "line", source: "bairros", paint: { "line-color": "#0f6b54", "line-width": 1, "line-opacity": 0.45 }, filter: ["in", ["get", "nome"], ["literal", []]] });
@@ -1180,8 +1266,33 @@ function iniciarMapa() {
     });
     m.on("mouseout", () => { realcar(null); e.dica?.remove(); e.dicaId = null; });
     m.on("click", "pontos-alvo", (ev) => clicarPontos(ev));
+    m.on("dblclick", "pontos-alvo", (ev) => {
+      const ids = idsMaisPerto(ev);
+      if (!ids.length) return;
+      ev.preventDefault(); // sem o zoom do duplo clique
+      abrirAnuncio(ids[0]);
+    });
+    m.on("contextmenu", "pontos-alvo", (ev) => {
+      const ids = idsMaisPerto(ev);
+      if (!ids.length) return;
+      ev.preventDefault();
+      ev.originalEvent.preventDefault();
+      e.dica?.remove(); e.dicaId = null;
+      abrirMenu(ids[0], ev.originalEvent.clientX, ev.originalEvent.clientY);
+    });
     atualizarMapa();
   });
+}
+
+// "aluguel 5.600 + cond. 770 + IPTU 733": sem R$ para caber na linha
+function somaCurta(im) {
+  const n = (v) => Math.round(v).toLocaleString("pt-BR");
+  const partes = [`aluguel ${n(im.aluguel)}`];
+  if (im.condominio) partes.push(`cond. ${n(im.condominio)}${im.cond_estimado ? " (estimado)" : ""}`);
+  if (im.iptu) partes.push(`IPTU ${n(im.iptu)}`);
+  if (im.seguro) partes.push(`seguro ${n(im.seguro)}`);
+  if (im.taxa) partes.push(`taxa ${n(im.taxa)}`);
+  return partes.join(" + ");
 }
 
 function comparacao(im) {
@@ -1200,8 +1311,11 @@ function mostrarDica(ids) {
     const html = `<div class="dica">
       ${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : ""}
       <div class="dica-texto"><b>${brl(im.custo)}<small> /mês${im.completo ? "" : " ou mais"}</small></b>
+        <span class="dica-soma">(${esc(somaCurta(im))})</span>
         ${comparacao(im)}
-        <span>${esc(resumoFisico(im))}</span><span>${esc(im.bairro ?? "")}</span>
+        <span>${esc(resumoFisico(im))}</span>
+        <span class="dica-end">${ICONE.pino}${esc(im.rua ? endereco(im) : im.bairro ?? "")}</span>
+        ${bairroDiverge(im) ? `<span class="dica-alerta">No mapa cai no ${esc(bairroDiverge(im))}: local aproximado</span>` : ""}
         ${ids.length > 1 ? `<span class="dica-mais">+${plural(ids.length - 1, "outro", "outros")} no mesmo lugar</span>` : ""}</div></div>`;
     e.dica ??= new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "240px", className: "popup-dica" });
     e.dica.setHTML(html);
@@ -1442,7 +1556,13 @@ document.addEventListener("click", (ev) => {
     aplicarFiltros();
     avisar("Filtro ajustado.", () => { Object.assign(e.params, antes); aplicarFiltros(); });
   }
-  if (acao === "abrir") abrirFicha(id);
+  if (acao === "abrir") {
+    // com mouse, o clique espera um instante: se vier o segundo, é duplo clique e abre o anúncio no portal
+    // (a ficha cobriria o cartão e o segundo clique cairia nela)
+    if (!matchMedia("(hover: hover)").matches) abrirFicha(id);
+    else if (ev.detail >= 2) { clearTimeout(e.cliqueTimer); abrirAnuncio(id); }
+    else { clearTimeout(e.cliqueTimer); e.cliqueTimer = setTimeout(() => abrirFicha(id), 230); }
+  }
   if (acao === "fechar-ficha") history.back();
   if (acao === "marcar") { alternar(id, b.dataset.status); desenharCartao(id, b); }
   if (acao === "marcar-ficha") { alternar(id, b.dataset.status); document.getElementById("sobre").innerHTML = htmlFicha(id); }
@@ -1532,99 +1652,12 @@ document.addEventListener("change", (ev) => {
   }
 });
 
-// ---------- arrastar bairros entre as caixas ----------
-// mouse: arrasta ao mover; toque: segura um instante e arrasta (assim a rolagem normal continua funcionando)
-const arraste = { botao: null, fantasma: null, ativo: false, timer: null, x: 0, y: 0, alvo: null, pulaClique: false };
-
-function caixaEm(x, y) {
-  arraste.fantasma && (arraste.fantasma.style.display = "none");
-  const el = document.elementFromPoint(x, y)?.closest(".bairro-grupo");
-  arraste.fantasma && (arraste.fantasma.style.display = "");
-  return el;
-}
-
-function comecarArraste() {
-  const b = arraste.botao;
-  arraste.ativo = true;
-  const r = b.getBoundingClientRect();
-  const f = b.cloneNode(true);
-  f.classList.add("fantasma");
-  f.style.width = r.width + "px";
-  document.body.append(f);
-  arraste.fantasma = f;
-  arraste.dx = arraste.x - r.left;
-  arraste.dy = arraste.y - r.top;
-  b.classList.add("arrastando");
-  document.body.classList.add("com-arraste");
-  navigator.vibrate?.(15);
-  moverArraste(arraste.x, arraste.y);
-}
-
-function moverArraste(x, y) {
-  arraste.fantasma.style.transform = `translate(${x - arraste.dx}px, ${y - arraste.dy}px)`;
-  const caixa = caixaEm(x, y);
-  if (caixa !== arraste.alvo) {
-    arraste.alvo?.classList.remove("sobre");
-    caixa?.classList.add("sobre");
-    arraste.alvo = caixa;
-  }
-  const form = document.querySelector(".formulario");
-  if (form) {
-    const r = form.getBoundingClientRect();
-    if (y < r.top + 50) form.scrollTop -= 14;
-    else if (y > r.bottom - 50) form.scrollTop += 14;
-  }
-}
-
-function terminarArraste(soltou) {
-  clearTimeout(arraste.timer);
-  const { botao, ativo, alvo, fantasma } = arraste;
-  fantasma?.remove();
-  alvo?.classList.remove("sobre");
-  botao?.classList.remove("arrastando");
-  document.body.classList.remove("com-arraste");
-  Object.assign(arraste, { botao: null, fantasma: null, ativo: false, alvo: null });
-  if (!ativo) return;
-  arraste.pulaClique = true; // o clique que vem depois de soltar não pode mudar o bairro de novo
-  if (!soltou || !alvo) return;
-  const bairro = botao.dataset.bairro;
-  const nivel = alvo.dataset.nivel;
-  if (nivelDe(bairro) === nivel) return;
-  e.params.niveis = { ...e.params.niveis, [bairro]: nivel };
-  manterRolagem();
-}
-
-document.addEventListener("pointerdown", (ev) => {
-  const b = ev.target.closest(".bairro[data-bairro]");
-  arraste.pulaClique = false;
-  if (!b || ev.button > 0) return;
-  Object.assign(arraste, { botao: b, x: ev.clientX, y: ev.clientY, inicioX: ev.clientX, inicioY: ev.clientY, toque: ev.pointerType !== "mouse" });
-  if (arraste.toque) arraste.timer = setTimeout(() => { if (arraste.botao) comecarArraste(); }, 280);
-});
-
-document.addEventListener("pointermove", (ev) => {
-  if (!arraste.botao) return;
-  arraste.x = ev.clientX; arraste.y = ev.clientY;
-  if (arraste.ativo) { moverArraste(ev.clientX, ev.clientY); return; }
-  const andou = Math.hypot(ev.clientX - arraste.inicioX, ev.clientY - arraste.inicioY);
-  if (arraste.toque) { if (andou > 8) terminarArraste(false); } // rolou a tela antes da hora: não é arraste
-  else if (andou > 5) comecarArraste();
-});
-
-document.addEventListener("pointerup", () => terminarArraste(true));
-document.addEventListener("pointercancel", () => { if (!arraste.ativo) terminarArraste(false); });
-// com o arraste em curso, o dedo não rola a página
-document.addEventListener("touchmove", (ev) => {
-  if (!arraste.ativo) return;
+document.addEventListener("contextmenu", (ev) => {
+  const c = ev.target.closest(".cartao[data-imovel]");
+  if (!c) return;
   ev.preventDefault();
-  const t = ev.touches[0];
-  moverArraste(t.clientX, t.clientY);
-}, { passive: false });
-document.addEventListener("touchend", () => { if (arraste.ativo) terminarArraste(true); });
-document.addEventListener("contextmenu", (ev) => { if (arraste.botao) ev.preventDefault(); });
-document.addEventListener("click", (ev) => {
-  if (arraste.pulaClique) { ev.stopPropagation(); ev.preventDefault(); arraste.pulaClique = false; }
-}, true);
+  abrirMenu(c.dataset.imovel, ev.clientX, ev.clientY);
+});
 
 addEventListener("popstate", () => { if (e.ficha) fecharFicha(); });
 addEventListener("online", esvaziarFila);
