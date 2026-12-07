@@ -3,7 +3,7 @@
 Em ordem do mais simples ao mais difícil de implementar.
 
 1. ✅ **Bairros Luxemburgo, Gutierrez, Santa Lúcia, São Bento** — já vêm nos dados e têm contorno; começam em "Fora" nas Preferências.
-   Bairros com anúncios mas sem contorno em `bairros.geojson`: Caiçaras, Colégio Batista, Comiteco, Mangabeiras, Nova Suíça, Padre Eustáquio, Sagrada Família.
+   ✅ Contornos de Caiçaras, Colégio Batista, Comiteco, Mangabeiras, Nova Suíça, Padre Eustáquio e Sagrada Família acrescentados: os 44 bairros com anúncios têm contorno.
 2. ✅ **Margem/header no topo** — cabeçalho "Radar de Aluguel" acima do mapa e das outras telas.
 3. ✅ **Dica ao passar o mouse na bolinha** — primeira foto, custo por mês, diferença para parecidos, quartos/área e bairro. Só com mouse; no toque, o clique abre a ficha.
 4. ↩️ **Preferências com caixas e arrastar** — substituído no PR 3 por três botões por bairro e escolha pelo mapa.
