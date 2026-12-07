@@ -642,34 +642,6 @@ body:has(.resumo-vivo) #aviso { top: 16px; bottom: auto; }
 .dica-comp.caro { color: #a83232; }
 .dica-mais { margin-top: 2px; font-style: italic; }
 
-/* ---------- caixas de bairros (arrastar) ---------- */
-.bairro-grupo {
-  padding: 10px;
-  border: 2px dashed var(--linha);
-  border-radius: 12px;
-  transition: border-color 0.12s, background 0.12s;
-}
-
-.bairro-grupo.muito { border-color: color-mix(in srgb, var(--acento) 55%, transparent); }
-.bairro-grupo.pode { border-color: color-mix(in srgb, var(--acento) 25%, var(--linha)); }
-.bairro-grupo.sobre { border-color: var(--acento); border-style: solid; background: var(--acento-suave); }
-.bairro-grupo .bairro-lista { min-height: 38px; }
-.caixa-vazia { font-size: 13px; color: var(--suave); align-self: center; }
-.bairro { display: inline-flex; align-items: center; gap: 6px; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-
-.pegador {
-  width: 6px;
-  height: 12px;
-  flex: none;
-  opacity: 0.45;
-  background-image: radial-gradient(currentColor 1.2px, transparent 1.3px);
-  background-size: 3px 4px;
-}
-
-.bairro.arrastando { opacity: 0.3; }
-.bairro.fantasma { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 25%); cursor: grabbing; }
-body.com-arraste, body.com-arraste * { cursor: grabbing !important; }
-
 /* novo: recorte à parte das categorias, e anel no mapa */
 .so-novos {
   margin-right: auto;
