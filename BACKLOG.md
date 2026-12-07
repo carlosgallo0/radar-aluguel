@@ -26,3 +26,4 @@ Ideia em aberto: barra de valor mínimo e máximo.
 ## Depois
 
 1. **Volume diário por fonte e por bairro**: guardar, a cada publicação em `alugar_dados`, quantos imóveis vieram de cada fonte (Netimóveis, QuintoAndar, VivaReal, imobiliárias) e de cada bairro. Uma queda brusca numa fonte (por exemplo VivaReal de 300 para 0) mostra que ela parou de funcionar ou foi bloqueada. A prévia (`python -m radar alugar --previa`, no radar principal) já calcula esses números; falta guardar a série e avisar.
+2. **Importante: bairro errado.** Em cerca de 210 anúncios a coordenada cai fora do bairro declarado. Corrigir na coleta, usando o bairro pela coordenada quando houver rua e número (ver item 4 da segunda lista, que hoje só avisa na dica e na ficha).
