@@ -9,7 +9,7 @@ Em ordem do mais simples ao mais difícil de implementar.
 4. ↩️ **Preferências com caixas e arrastar** — substituído no PR 3 por três botões por bairro e escolha pelo mapa.
 5. ✅ **Vilas e ocupações no mapa (cinza alaranjado listrado)** — `ocupacoes.geojson` com 336 áreas dos dados abertos da PBH (192 vilas e favelas, 26 conjuntos habitacionais, 118 ocupações e loteamentos irregulares). Legenda "Vila ou ocupação".
 6. ✅ **Achados × novos** — "Novos" saiu das categorias (Boas / Achados / Todos) e virou um recorte à parte: botão "Só novos" sobre qualquer categoria, selo "Novo" no cartão e anel azul na bolinha do mapa (a cor da bolinha fica só para achado × outros).
-7. ⏳ **Mais volume de anúncios** — em análise em outra conversa. — a coleta não fica neste repositório nem no Supabase (só o resultado chega em `alugar_dados`). Hoje: 1.207 anúncios em 44 bairros, mas o padrão das Preferências deixa a maioria dos bairros em "Fora" e o orçamento em R$ 4.500, então o radar mostra bem menos.
+7. ⏳ **Mais volume de anúncios** — em andamento: VivaReal e sites de imobiliárias entraram; hoje (07/12) 1.500 imóveis no site. A coleta não fica neste repositório nem no Supabase (só o resultado chega em `alugar_dados`). Hoje: 1.207 anúncios em 44 bairros, mas o padrão das Preferências deixa a maioria dos bairros em "Fora" e o orçamento em R$ 4.500, então o radar mostra bem menos.
 
 Ideia em aberto: barra de valor mínimo e máximo.
 
@@ -22,3 +22,7 @@ Ideia em aberto: barra de valor mínimo e máximo.
 5. ✅ **Duplo clique abre o anúncio no portal**, no cartão e na bolinha do mapa.
 6. ✅ **Botão direito abre um menu** (cartão e bolinha): favoritos, quero visitar, não quero, abrir anúncio e ver detalhes.
 7. ✅ **Ordem dos bairros nas Preferências**: Quero muito, depois Pode ser, depois Fora (alfabética dentro de cada nível). Ao mudar um nível a linha fica no lugar; a lista se reordena ao reabrir a tela ou recarregar.
+
+## Depois
+
+1. **Volume diário por fonte e por bairro**: guardar, a cada publicação em `alugar_dados`, quantos imóveis vieram de cada fonte (Netimóveis, QuintoAndar, VivaReal, imobiliárias) e de cada bairro. Uma queda brusca numa fonte (por exemplo VivaReal de 300 para 0) mostra que ela parou de funcionar ou foi bloqueada. A prévia (`python -m radar alugar --previa`, no radar principal) já calcula esses números; falta guardar a série e avisar.
