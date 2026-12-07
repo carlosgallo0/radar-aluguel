@@ -3,6 +3,13 @@ const SUPABASE = "https://zfjadvhhpaftlgfxwsww.supabase.co";
 const CHAVE_PUBLICA = "sb_publishable_d6f3ffz7O6i6GvikYOOUxQ_qws-2MTb"; // pública por definição: as tabelas só abrem pelas funções
 
 const PADRAO = { orcamento: 4500, quartos: 1, vaga: false, mobilia: "tanto", pet: false };
+// Santo Antônio é o bairro principal: o radar abre centrado nele e mede a distância a partir dele
+const PONTO_PRINCIPAL = { nome: "Santo Antônio", lat: -19.943252, lon: -43.943419 };
+// primeira versão: só os bairros do mesmo padrão de Santo Antônio, todos em "Quero muito"; os outros começam em "Fora"
+const BAIRROS_PRINCIPAIS = [
+  "Santo Antônio", "São Pedro", "Cidade Jardim", "Savassi", "Funcionários", "Lourdes", "Santo Agostinho",
+  "Coração de Jesus", "Luxemburgo", "Vila Paris", "Sion", "Carmo", "Anchieta", "Cruzeiro", "Serra", "Mangabeiras",
+];
 const ACIMA_DO_TIPICO = 0.05; // "boa" aceita até 5% acima dos parecidos
 const NOVO_DIAS = 3;
 const COR = { achado: "#d9480f", novo: "#1c6dd0", normal: "#0f6b54" };
@@ -113,7 +120,7 @@ async function salvarParams() {
 }
 
 // ---------- regras ----------
-function ponto() { return e.params.ponto ?? e.dados.ponto; }
+function ponto() { return e.params.ponto ?? PONTO_PRINCIPAL; }
 function nivelDe(bairro) { return e.params.niveis?.[bairro] ?? "fora"; }
 function minutos(im) { return im.lat == null ? null : minutosAPe(distKm(im, ponto())); }
 function ehNovo(im) {
@@ -180,11 +187,12 @@ function resumoFisico(im) {
   return [q, a, v].filter(Boolean).join(" · ");
 }
 
-function comoChegar(im) {
+// no cartão, curto (o ponto aparece uma vez no topo da lista); na ficha, completo
+function comoChegar(im, curto = false) {
   const m = minutos(im);
   if (m === null) return im.bairro;
   const p = ponto().nome ?? "seu ponto";
-  return `${im.bairro} · ${m > 45 ? `${distKm(im, ponto()).toFixed(1).replace(".", ",")} km` : `${m} min a pé`} de ${p}`;
+  return `${im.bairro} · ${m > 45 ? `${distKm(im, ponto()).toFixed(1).replace(".", ",")} km` : `${m} min a pé`}${curto ? "" : ` de ${p}`}`;
 }
 
 function selos(im) {
@@ -212,7 +220,7 @@ function cartao(im) {
     <button class="corpo" data-acao="abrir" data-id="${esc(im.id)}" style="text-align:left">
       <span class="preco">${brl(im.custo)}<small> /mês${im.completo ? "" : " ou mais"}</small></span>
       <span class="linha">${esc(resumoFisico(im))}</span>
-      <span class="linha">${esc(comoChegar(im))}</span>
+      <span class="linha">${esc(comoChegar(im, true))}</span>
       <span class="selos">${selos(im)}</span>
     </button>
     <div class="acoes-cartao">
@@ -302,7 +310,7 @@ function desenharLista() {
   const seg = (f, nome) => `<button data-acao="filtro" data-filtro="${f}" aria-pressed="${e.filtro === f}">${nome} (${cont[f]})</button>`;
   const quando = new Date(e.dados.gerado_em);
   const hoje = quando.toDateString() === new Date().toDateString();
-  const texto = `Até ${brl(e.params.orcamento)} por mês, tudo somado · dados de ${hoje ? "hoje" : quando.toLocaleDateString("pt-BR")}`;
+  const texto = `Até ${brl(e.params.orcamento)} por mês, tudo somado · distâncias a partir de ${ponto().nome ?? "seu ponto"} · dados de ${hoje ? "hoje" : quando.toLocaleDateString("pt-BR")}`;
   document.querySelector(".lista").innerHTML = `
     <header class="topo">
       <h1>Oi, ${esc(e.nome.split(" ")[0])}</h1><p>${texto}</p>
@@ -358,7 +366,7 @@ function cartaoLista(m) {
     <button class="corpo" data-acao="abrir" data-id="${esc(m.imovel)}" style="text-align:left">
       <span class="preco">${brl(im.custo)}<small> /mês</small></span>
       <span class="linha">${esc(resumoFisico(im))}</span>
-      <span class="linha">${esc(comoChegar(im))}</span>
+      <span class="linha">${esc(comoChegar(im, true))}</span>
       ${detalhe ? `<span class="linha">${detalhe}</span>` : ""}
     </button>
     ${m.nota ? `<p class="anotacao">${esc(m.nota)}</p>` : ""}
@@ -514,10 +522,7 @@ function baixarPlanilha() {
 
 // ---------- preferências ----------
 function niveisPadrao() {
-  const n = {};
-  for (const b of e.dados.niveis.quero_muito) n[b] = "muito";
-  for (const b of e.dados.niveis.pode_ser) n[b] = "pode";
-  return n;
+  return Object.fromEntries(BAIRROS_PRINCIPAIS.map((b) => [b, "muito"]));
 }
 
 function telaPreferencias() {
