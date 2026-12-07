@@ -684,5 +684,6 @@ body.com-arraste, body.com-arraste * { cursor: grabbing !important; }
 
 .so-novos small { color: var(--suave); }
 .so-novos[aria-pressed="true"] { background: var(--novo-suave); border-color: var(--novo); font-weight: 600; }
-.legenda i.anel { background: transparent; border: 2px solid; width: 10px; height: 10px; vertical-align: -1px; }
+/* bola · contorno branco · anel azul, igual ao mapa */
+.legenda i.anel { background: #0f6b54; box-shadow: 0 0 0 1px #fff, 0 0 0 3px #1c6dd0; margin: 0 5px 0 2px; }
 .legenda i.listras { border-radius: 2px; background: repeating-linear-gradient(-45deg, #96826b 0 1.5px, #dcd6cf 1.5px 4px); }

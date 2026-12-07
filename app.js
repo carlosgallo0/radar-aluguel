@@ -415,7 +415,7 @@ function desenhar() {
       if (e.mapa) { e.mapa.remove(); e.mapa = null; e.dica = null; }
       app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${cabecalho()}<div class="radar">
         <div class="mapa-caixa"><div id="mapa"></div><div class="legenda">
-          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.normal}"></i>Outros</span><span><i class="anel" style="border-color:${COR.novo}"></i>Novo</span><span class="leg-ocupacao" hidden><i class="listras"></i>Ocupação</span>
+          <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.normal}"></i>Outros</span><span><i class="anel"></i>Novo</span><span class="leg-ocupacao" hidden><i class="listras"></i>Ocupação</span>
           <button data-acao="destaque-lista" aria-pressed="${destaqueLista}" title="Mostrar a Minha lista no mapa, mesmo fora dos filtros"><i class="ouro"></i>Minha lista</button>
         </div></div>
         <section class="lista" aria-label="Imóveis"></section></div></main></div>`;
@@ -1303,8 +1303,8 @@ let ativoNoMapa = null;
 function coresMapa() {
   const escuro = matchMedia("(prefers-color-scheme: dark)").matches;
   return escuro
-    ? { ouro: "#e6b84a", saiu: "#7d8680", acento: "#4cc3a0", texto: "#eef1ed", halo: "#131614", borda: "#1c211e" }
-    : { ouro: "#b37d00", saiu: "#9aa19c", acento: "#0f6b54", texto: "#1d231f", halo: "#ffffff", borda: "#ffffff" };
+    ? { ouro: "#e6b84a", saiu: "#7d8680", acento: "#4cc3a0", texto: "#eef1ed", halo: "#131614" }
+    : { ouro: "#b37d00", saiu: "#9aa19c", acento: "#0f6b54", texto: "#1d231f", halo: "#ffffff" };
 }
 
 function precoCurto(v) {
@@ -1312,6 +1312,12 @@ function precoCurto(v) {
   return `${(v / 1000).toFixed(1).replace(/\.0$/, "").replace(".", ",")} mil`;
 }
 
+const CONTORNO = 1; // contorno branco das bolinhas, em px
+// raio da bolinha (Minha lista um pouco maior), mais "extra" para camadas que a envolvem
+function raioPonto(extra) {
+  const lista = ["get", "lista"];
+  return ["interpolate", ["linear"], ["zoom"], 11, ["case", lista, 5.5 + extra, 4 + extra], 15, ["case", lista, 10 + extra, 8 + extra]];
+}
 function adicionarCamadasPontos(m) {
   const c = coresMapa();
   const lista = ["get", "lista"];
@@ -1320,16 +1326,27 @@ function adicionarCamadasPontos(m) {
     id: "pontos", type: "circle", source: "pontos",
     layout: { "circle-sort-key": ["get", "ordem"] }, // achados e Minha lista por cima
     paint: {
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", lista, 5.5, 4], 15, ["case", lista, 10, 8]],
+      "circle-radius": raioPonto(0),
       "circle-color": ["case", ["get", "saiu"], c.saiu, lista, c.ouro,
         ["match", ["get", "cat"], "achado", COR.achado, "novo", COR.novo, COR.normal]],
       "circle-opacity": ["case", ["get", "fora"], 0.55, 1],
-      // novo é um anel azul em volta, à parte da cor: um achado pode ser novo também
-      "circle-stroke-color": ["case", lista, c.borda, ["get", "novo"], COR.novo, c.borda],
-      "circle-stroke-width": ["case", lista, 2, ["get", "novo"], 2.5, 1.2],
+      // todas com o mesmo contorno branco fino; o novo ganha um anel azul por fora dele (camada abaixo)
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": CONTORNO,
       "circle-stroke-opacity": ["case", ["get", "fora"], 0.55, 1],
     },
   });
+  // anel do novo: começa onde o contorno branco termina, então fica bola · branco · azul
+  m.addLayer({
+    id: "pontos-novo", type: "circle", source: "pontos", filter: ["get", "novo"],
+    paint: {
+      "circle-radius": raioPonto(CONTORNO),
+      "circle-opacity": 0,
+      "circle-stroke-color": COR.novo,
+      "circle-stroke-width": 2,
+      "circle-stroke-opacity": ["case", ["get", "fora"], 0.55, 1],
+    },
+  }, "pontos");
   // anel do imóvel aberto na ficha ou com o mouse em cima: muda por feature-state, sem refazer os dados
   m.addLayer({
     id: "pontos-anel", type: "circle", source: "pontos",
