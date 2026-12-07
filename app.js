@@ -315,13 +315,17 @@ function abas() {
   </nav>`;
 }
 
+function cabecalho() {
+  return `<header class="cabecalho"><img src="icone.svg" alt="" width="22" height="22"><span>Radar de Aluguel</span></header>`;
+}
+
 function desenhar() {
   const app = document.getElementById("app");
   if (e.aba === "radar") {
     const estavaEm = document.querySelector(".lista")?.scrollTop ?? 0;
     if (!document.querySelector(".radar")) {
-      if (e.mapa) { e.mapa.remove(); e.mapa = null; }
-      app.innerHTML = `<div class="tela">${abas()}<main class="conteudo"><div class="radar">
+      if (e.mapa) { e.mapa.remove(); e.mapa = null; e.dica = null; }
+      app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${cabecalho()}<div class="radar">
         <div class="mapa-caixa"><div id="mapa"></div><div class="legenda">
           <span><i style="background:${COR.achado}"></i>Achado</span><span><i style="background:${COR.novo}"></i>Novo</span><span><i style="background:${COR.normal}"></i>Outros</span>
         </div></div>
@@ -334,9 +338,9 @@ function desenhar() {
     atualizarMapa();
     return;
   }
-  if (e.mapa) { e.mapa.remove(); e.mapa = null; }
+  if (e.mapa) { e.mapa.remove(); e.mapa = null; e.dica = null; }
   const corpo = e.aba === "lista" ? telaLista() : telaPreferencias();
-  app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${corpo}</main></div>`;
+  app.innerHTML = `<div class="tela">${abas()}<main class="conteudo">${cabecalho()}${corpo}</main></div>`;
   if (e.aba === "ajustes") atualizarResumoVivo();
 }
 
@@ -654,10 +658,10 @@ function telaPreferencias() {
   const op = (campo, valor, nome) => `<button data-acao="op" data-campo="${campo}" data-valor="${valor}" aria-pressed="${String(p[campo]) === String(valor)}">${nome}</button>`;
   const grupos = ["muito", "pode", "fora"].map((nivel) => {
     const bairros = Object.keys(e.dados.bairros).filter((b) => nivelDe(b) === nivel).sort((a, b) => a.localeCompare(b, "pt-BR"));
-    if (!bairros.length) return "";
     const ajuda = { muito: "Aparecem primeiro", pode: "Aparecem depois", fora: "Não aparecem" }[nivel];
-    return `<div class="bairro-grupo"><h3>${NOME_NIVEL[nivel]} <span class="nota-pe">· ${ajuda}</span></h3><div class="bairro-lista">
-      ${bairros.map((b) => `<button class="bairro ${nivel}" data-acao="bairro" data-bairro="${esc(b)}">${esc(b)} <small>${e.dados.bairros[b]}</small></button>`).join("")}</div></div>`;
+    return `<div class="bairro-grupo ${nivel}" data-nivel="${nivel}"><h3>${NOME_NIVEL[nivel]} <span class="nota-pe">· ${ajuda} · ${bairros.length}</span></h3><div class="bairro-lista">
+      ${bairros.map((b) => `<button class="bairro ${nivel}" data-acao="bairro" data-bairro="${esc(b)}"><span class="pegador" aria-hidden="true"></span>${esc(b)} <small>${e.dados.bairros[b]}</small></button>`).join("")
+        || '<p class="caixa-vazia">Arraste bairros para cá</p>'}</div></div>`;
   }).join("");
   return `<div class="preferencias"><section class="formulario"><div>
     <header><h1>${primeira ? `Oi, ${esc(e.nome.split(" ")[0])}! Vamos achar seu lugar` : "Preferências"}</h1>
@@ -680,7 +684,7 @@ function telaPreferencias() {
       <div class="opcoes">${lugares().map((l, i) => `<button data-acao="tirar-lugar" data-i="${i}" aria-label="Tirar ${esc(l.nome)}">${esc(l.nome)} ${ICONE.fechar}</button>`).join("")}
         ${lugares().length < MAX_LUGARES ? '<button data-acao="novo-lugar">Adicionar lugar</button>' : ""}</div></div>
     <div class="campo"><span class="rotulo">Quais bairros?</span>
-      <span class="ajuda">Toque num bairro para mudar de grupo. O número mostra quantos imóveis ele tem hoje.</span>
+      <span class="ajuda">Arraste cada bairro para a caixa certa (no celular, segure um instante e arraste). Um toque também muda de caixa. O número mostra quantos imóveis ele tem hoje.</span>
       <div class="bairros">${grupos}</div></div>
   </div></section>
   <div class="resumo-vivo" id="resumo-vivo"></div></div>`;
@@ -776,13 +780,43 @@ function iniciarMapa() {
       return { nome: f.properties.nome, d, marcador: new maplibregl.Marker({ element: d }).setLngLat([f.properties.lon, f.properties.lat]) };
     });
     m.on("mouseenter", "pontos", () => { m.getCanvas().style.cursor = "pointer"; });
-    m.on("mouseleave", "pontos", () => { m.getCanvas().style.cursor = ""; });
+    m.on("mouseleave", "pontos", () => { m.getCanvas().style.cursor = ""; e.dica?.remove(); e.dicaId = null; });
+    // a dica só existe com mouse: no toque, o clique já abre a ficha
+    if (matchMedia("(hover: hover)").matches) m.on("mousemove", "pontos", (ev) => mostrarDica(ev));
     m.on("click", "pontos", (ev) => clicarPontos(ev));
     atualizarMapa();
   });
 }
 
+function comparacao(im) {
+  if (!im.tipico || im.abaixo == null) return "";
+  if (Math.abs(im.abaixo) < 50) return '<span class="dica-comp">No preço de parecidos</span>';
+  return im.abaixo > 0 ? `<span class="dica-comp bom">${brl(im.abaixo)} abaixo de parecidos</span>`
+    : `<span class="dica-comp caro">${brl(-im.abaixo)} acima de parecidos</span>`;
+}
+
+function mostrarDica(ev) {
+  const ids = [...new Set(ev.features.map((f) => f.properties.id))];
+  const im = imovelDe(ids[0]);
+  if (!im) return;
+  if (e.dicaId !== ids[0]) {
+    e.dicaId = ids[0];
+    const url = im.fotos?.[0] ?? im.foto;
+    const html = `<div class="dica">
+      ${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : ""}
+      <div class="dica-texto"><b>${brl(im.custo)}<small> /mês${im.completo ? "" : " ou mais"}</small></b>
+        ${comparacao(im)}
+        <span>${esc(resumoFisico(im))}</span><span>${esc(im.bairro ?? "")}</span>
+        ${ids.length > 1 ? `<span class="dica-mais">+${plural(ids.length - 1, "outro", "outros")} no mesmo lugar</span>` : ""}</div></div>`;
+    e.dica ??= new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "240px", className: "popup-dica" });
+    e.dica.setHTML(html);
+  }
+  const [lon, lat] = ev.features[0].geometry.coordinates;
+  e.dica.setLngLat([lon, lat]).addTo(e.mapa);
+}
+
 function clicarPontos(ev) {
+  e.dica?.remove(); e.dicaId = null;
   const fs = ev.features;
   const ids = [...new Set(fs.map((f) => f.properties.id))];
   if (ids.length === 1) { abrirFicha(ids[0]); return; }
@@ -934,6 +968,100 @@ document.addEventListener("change", (ev) => {
     document.querySelector(".minha-lista").scrollTop = y;
   }
 });
+
+// ---------- arrastar bairros entre as caixas ----------
+// mouse: arrasta ao mover; toque: segura um instante e arrasta (assim a rolagem normal continua funcionando)
+const arraste = { botao: null, fantasma: null, ativo: false, timer: null, x: 0, y: 0, alvo: null, pulaClique: false };
+
+function caixaEm(x, y) {
+  arraste.fantasma && (arraste.fantasma.style.display = "none");
+  const el = document.elementFromPoint(x, y)?.closest(".bairro-grupo");
+  arraste.fantasma && (arraste.fantasma.style.display = "");
+  return el;
+}
+
+function comecarArraste() {
+  const b = arraste.botao;
+  arraste.ativo = true;
+  const r = b.getBoundingClientRect();
+  const f = b.cloneNode(true);
+  f.classList.add("fantasma");
+  f.style.width = r.width + "px";
+  document.body.append(f);
+  arraste.fantasma = f;
+  arraste.dx = arraste.x - r.left;
+  arraste.dy = arraste.y - r.top;
+  b.classList.add("arrastando");
+  document.body.classList.add("com-arraste");
+  navigator.vibrate?.(15);
+  moverArraste(arraste.x, arraste.y);
+}
+
+function moverArraste(x, y) {
+  arraste.fantasma.style.transform = `translate(${x - arraste.dx}px, ${y - arraste.dy}px)`;
+  const caixa = caixaEm(x, y);
+  if (caixa !== arraste.alvo) {
+    arraste.alvo?.classList.remove("sobre");
+    caixa?.classList.add("sobre");
+    arraste.alvo = caixa;
+  }
+  const form = document.querySelector(".formulario");
+  if (form) {
+    const r = form.getBoundingClientRect();
+    if (y < r.top + 50) form.scrollTop -= 14;
+    else if (y > r.bottom - 50) form.scrollTop += 14;
+  }
+}
+
+function terminarArraste(soltou) {
+  clearTimeout(arraste.timer);
+  const { botao, ativo, alvo, fantasma } = arraste;
+  fantasma?.remove();
+  alvo?.classList.remove("sobre");
+  botao?.classList.remove("arrastando");
+  document.body.classList.remove("com-arraste");
+  Object.assign(arraste, { botao: null, fantasma: null, ativo: false, alvo: null });
+  if (!ativo) return;
+  arraste.pulaClique = true; // o clique que vem depois de soltar não pode mudar o bairro de novo
+  if (!soltou || !alvo) return;
+  const bairro = botao.dataset.bairro;
+  const nivel = alvo.dataset.nivel;
+  if (nivelDe(bairro) === nivel) return;
+  e.params.niveis = { ...e.params.niveis, [bairro]: nivel };
+  manterRolagem();
+}
+
+document.addEventListener("pointerdown", (ev) => {
+  const b = ev.target.closest(".bairro[data-bairro]");
+  arraste.pulaClique = false;
+  if (!b || ev.button > 0) return;
+  Object.assign(arraste, { botao: b, x: ev.clientX, y: ev.clientY, inicioX: ev.clientX, inicioY: ev.clientY, toque: ev.pointerType !== "mouse" });
+  if (arraste.toque) arraste.timer = setTimeout(() => { if (arraste.botao) comecarArraste(); }, 280);
+});
+
+document.addEventListener("pointermove", (ev) => {
+  if (!arraste.botao) return;
+  arraste.x = ev.clientX; arraste.y = ev.clientY;
+  if (arraste.ativo) { moverArraste(ev.clientX, ev.clientY); return; }
+  const andou = Math.hypot(ev.clientX - arraste.inicioX, ev.clientY - arraste.inicioY);
+  if (arraste.toque) { if (andou > 8) terminarArraste(false); } // rolou a tela antes da hora: não é arraste
+  else if (andou > 5) comecarArraste();
+});
+
+document.addEventListener("pointerup", () => terminarArraste(true));
+document.addEventListener("pointercancel", () => { if (!arraste.ativo) terminarArraste(false); });
+// com o arraste em curso, o dedo não rola a página
+document.addEventListener("touchmove", (ev) => {
+  if (!arraste.ativo) return;
+  ev.preventDefault();
+  const t = ev.touches[0];
+  moverArraste(t.clientX, t.clientY);
+}, { passive: false });
+document.addEventListener("touchend", () => { if (arraste.ativo) terminarArraste(true); });
+document.addEventListener("contextmenu", (ev) => { if (arraste.botao) ev.preventDefault(); });
+document.addEventListener("click", (ev) => {
+  if (arraste.pulaClique) { ev.stopPropagation(); ev.preventDefault(); arraste.pulaClique = false; }
+}, true);
 
 addEventListener("popstate", () => { if (e.ficha) fecharFicha(); });
 addEventListener("online", esvaziarFila);

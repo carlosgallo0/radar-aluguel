@@ -1,13 +1,14 @@
 # Backlog — ideias para o Radar Aluguel
 
-Anotações para desenvolver depois (ordem = prioridade).
+Em ordem do mais simples ao mais difícil de implementar.
 
-1. **Mais volume de anúncios** — o número de anúncios no mapa parece baixo. Investigar a causa (possivelmente já em andamento).
-2. **Tooltip ao passar o mouse na bolinha** — mostrar a primeira foto, o valor por mês e a comparação com imóveis parecidos (talvez já em curso).
-3. **Achados × novos** — repensar o que cada um deve significar.
-4. **Ocupações no mapa** — usar o mapa da prefeitura já baixado; pintar as ocupações em cinza com listras (talvez um cinza alaranjado), não em laranja.
-5. **Bairros** — conferir/incluir Luxemburgo, Gutierrez, Santa Lúcia e São Bento (Cidade Jardim já existe).
-6. **Preferências "quero muito / pode ser / fora"** — trocar as listas por caixinhas com clique e arraste, com pistas visuais de que dá para arrastar. Avaliar também uma barra deslizante de valor mínimo e máximo.
-7. **Quick win: margem/header no topo** — o mapa vai até o topo da tela; colocar uma margem superior ou um header simples, mesmo vazio.
+1. ✅ **Bairros Luxemburgo, Gutierrez, Santa Lúcia, São Bento** — já vêm nos dados e têm contorno; começam em "Fora" nas Preferências.
+   Bairros com anúncios mas sem contorno em `bairros.geojson`: Caiçaras, Colégio Batista, Comiteco, Mangabeiras, Nova Suíça, Padre Eustáquio, Sagrada Família.
+2. ✅ **Margem/header no topo** — cabeçalho "Radar de Aluguel" acima do mapa e das outras telas.
+3. ✅ **Dica ao passar o mouse na bolinha** — primeira foto, custo por mês, diferença para parecidos, quartos/área e bairro. Só com mouse; no toque, o clique abre a ficha.
+4. ✅ **Preferências com caixas e arrastar** — "Quero muito / Pode ser / Fora" viraram caixas; arraste com o mouse ou, no celular, segure e arraste. Um toque continua mudando de caixa.
+5. ⏳ **Ocupações no mapa (cinza listrado / cinza alaranjado)** — falta o arquivo da prefeitura com os contornos (está no seu computador). Com ele em GeoJSON no repositório, é uma camada com padrão de listras.
+6. ⏳ **Achados × novos** — depende de decidir o que cada um deve significar.
+7. ⏳ **Mais volume de anúncios** — a coleta não fica neste repositório nem no Supabase (só o resultado chega em `alugar_dados`). Hoje: 1.207 anúncios em 44 bairros, mas o padrão das Preferências deixa a maioria dos bairros em "Fora" e o orçamento em R$ 4.500, então o radar mostra bem menos.
 
-Filtros: já estão razoáveis (quantidade de quartos já existe).
+Ideia em aberto: barra de valor mínimo e máximo.
